@@ -22,6 +22,86 @@ private class FixtureTransport(override var isOpen: Boolean = true) : MessageTra
 }
 
 class ProtocolTest {
+    @Test fun patchKindDistinguishesWholeFilesFromHunksAndOldRecords() {
+        val change = Timeline.parseItem(buildJsonObject {
+            put("id", "f")
+            put("type", "fileChange")
+            putJsonArray("changes") {
+                for ((kind, content) in listOf("add" to "one\n\nthree\n", "delete" to "last",
+                    "update" to "--- old\n+++ new\n@@ -1 +1 @@\n-abc\n+xyz")) {
+                    addJsonObject {
+                        put("path", "src/$kind")
+                        putJsonObject("kind") { put("type", kind) }
+                        put("diff", content)
+                    }
+                }
+            }
+        }, "t", true)
+        assertEquals(listOf(3 to 0, 0 to 1, 1 to 1), change.fileEdits.map { it.lineCounts })
+        assertEquals("one\n\nthree\n", change.fileEdits.first().diff)
+        assertNull(change.fileEdits.first().copy(truncated = true).lineCounts)
+        assertNull(wireJson.decodeFromString<FileEdit>("""{"path":"example","diff":"raw"}""").lineCounts)
+    }
+
+    @Test fun savedImagesAndToolFailuresKeepTheirMeaning() {
+        val image = Timeline.parseItem(buildJsonObject {
+            put("id", "i"); put("type", "imageGeneration"); put("savedPath", "/result.png")
+        }, "t", true)
+        assertEquals(listOf("/result.png"), image.imagePaths)
+        val call = Timeline.parseItem(buildJsonObject {
+            put("id", "m"); put("type", "mcpToolCall"); put("tool", "inspect")
+            putJsonObject("error") { put("message", "Unavailable") }
+        }, "t", true)
+        assertTrue(call.failed)
+        assertTrue("Unavailable" in call.text && "inspect" in call.text)
+    }
+
+    @Test fun restoreFailuresRetainTheirRecoveryCategory() {
+        assertEquals(RestoreFailure.NETWORK, restoreFailure(java.net.SocketException()))
+        assertEquals(RestoreFailure.SERVER, restoreFailure(DaemonNotRunning()))
+        assertEquals(RestoreFailure.MISSING, restoreFailure(ThreadUnavailable("t", Exception())))
+        assertEquals(RestoreFailure.PROTOCOL, restoreFailure(UnsupportedServer("old")))
+        assertEquals(RestoreFailure.PROTOCOL, restoreFailure(RpcException(-32601, "unknown method")))
+        assertEquals(RestoreFailure.OTHER, restoreFailure(Exception("unknown")))
+    }
+
+    @Test fun `active writer refusal keeps history readable without sending mutations`() = runTest {
+        val t = FixtureTransport()
+        val rpc = RpcClient(t)
+        rpc.connect()
+        val api = CodexApi(rpc)
+        val opening = async { runCatching { api.resumeOrReadEmpty("t") } }
+        yield()
+        val request = t.sent.last()
+        t.incoming(jsonObject("id" to request["id"], "error" to buildJsonObject {
+            put("code", -32600)
+            put("message", "thread t already has an active writer")
+        }).toString())
+        yield()
+        assertEquals("thread/read", t.sent.last().string("method"))
+        t.respond(t.sent.last(), buildJsonObject { putJsonObject("thread") { put("id", "t") } })
+        val opened = opening.await().getOrThrow()
+        assertEquals("t", opened.summary.id)
+        assertEquals(-32600, opened.conflict?.code)
+        assertEquals(listOf("thread/resume", "thread/read"), t.sent.drop(2).map { it.string("method") })
+        rpc.close()
+    }
+
+    @Test fun writerConflictIsNotInferredFromAllInvalidRequestErrors() = runTest {
+        val t = FixtureTransport()
+        val rpc = RpcClient(t)
+        rpc.connect()
+        val opening = async { runCatching { CodexApi(rpc).resumeOrReadEmpty("t") } }
+        yield()
+        t.incoming(jsonObject("id" to t.sent.last()["id"], "error" to buildJsonObject {
+            put("code", -32600)
+            put("message", "configuration missing")
+        }).toString())
+        assertIs<RpcException>(opening.await().exceptionOrNull())
+        assertEquals("thread/resume", t.sent.last().string("method"))
+        rpc.close()
+    }
+
     @Test fun `plan and execute turns carry real mode settings while ordinary turns inherit`() = runTest {
         val t = FixtureTransport(); val rpc = RpcClient(t); rpc.connect(); val api = CodexApi(rpc)
         for (mode in listOf(null, "plan", "default")) {

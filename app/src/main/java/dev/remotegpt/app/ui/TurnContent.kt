@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.remotegpt.client.*
@@ -35,67 +36,16 @@ import dev.remotegpt.client.*
     onLoadImage: (String) -> Unit = {},
     revision: MessageRevisionActions? = null,
 ) {
-    val answersIndexed = items.mapIndexedNotNull { index, item ->
-        if (item.kind in setOf("agentMessage", "plan") && item.questions.isEmpty()) index to item else null
-    }
-    val answer = answersIndexed.lastOrNull()?.second
-    val files = items.filter { it.kind == "fileChange" }
-    val images = items.filter { it.kind == "imageView" }
-    val questions = items.filter { it.questions.isNotEmpty() }
-    val steps = items.filter {
-        it.kind != "userMessage" && it.kind != "agentMessage" && it.kind != "plan" &&
-            it.kind != "fileChange" && it.kind != "imageView" && it.questions.isEmpty()
-    }
-    val stepKeys = steps.mapTo(HashSet()) { it.identityKey }
-    val lastStepIndex = items.indexOfLast { it.identityKey in stepKeys }
-    @Composable fun RenderAnswer(item: TimelineItem) {
-        TimelineCard(
-            item,
-            preview,
-            assistantOutput = true,
-            assistantSyncing = syncing,
-            assistantConnected = connected,
-            assistantShowSync = item === answer && !active && steps.isEmpty(),
-            imagePreviews = imagePreviews,
-            imageLoading = imageLoading,
-            onLoadImage = onLoadImage,
-        )
-    }
+    val turns = items.groupBy { it.turnId }.entries.toList()
+    val id = turns.lastOrNull()?.key
+    val rows = buildConversationRows(turns, emptyMap(), id.takeIf { active }, id, turnStatus)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        items.filter { it.kind == "userMessage" }.forEach { item ->
-            key(item.identityKey) {
-                Column {
-                    TimelineCard(item, preview, imagePreviews = imagePreviews, imageLoading = imageLoading, onLoadImage = onLoadImage)
-                    UserMessageActions(item.text, if (revision?.editableItemId == item.id && revision.edit == null)
-                        ({ revision.onBegin(item.id) }) else null)
-                }
+        rows.forEach { row ->
+            key(row.key) {
+                ConversationRowContent(row, preview, turnStatus, syncing, connected, imagePreviews, imageLoading,
+                    onLoadImage, revision)
             }
         }
-        questions.forEach { question ->
-            key(question.identityKey) { TimelineCard(question, preview) }
-        }
-        if (lastStepIndex >= 0) {
-            answersIndexed.filter { (idx, _) -> idx < lastStepIndex }.forEach { (_, item) -> RenderAnswer(item) }
-            ExecutionSummary(steps, active, files.size, images.size, syncing, connected, preview, turnStatus,
-                imagePreviews, imageLoading, onLoadImage)
-            images.forEach { image ->
-                key(image.identityKey) {
-                    TimelineCard(image, preview, imagePreviews = imagePreviews, imageLoading = imageLoading, onLoadImage = onLoadImage)
-                }
-            }
-            answersIndexed.filter { (idx, _) -> idx > lastStepIndex }.forEach { (_, item) -> RenderAnswer(item) }
-        } else {
-            answersIndexed.forEach { (_, item) -> RenderAnswer(item) }
-            if (active) ExecutionSummary(steps, true, files.size, images.size, syncing, connected, preview, turnStatus,
-                imagePreviews, imageLoading, onLoadImage)
-            images.forEach { image ->
-                key(image.identityKey) {
-                    TimelineCard(image, preview, imagePreviews = imagePreviews, imageLoading = imageLoading, onLoadImage = onLoadImage)
-                }
-            }
-        }
-        if (files.isNotEmpty()) FileSummary(files, preview)
-        if (answer?.complete == true && !active) ReplyActions(answer.text, completed = turnStatus == "completed")
     }
 }
 
@@ -110,6 +60,8 @@ import dev.remotegpt.client.*
     imageLoading: Set<String>,
     onLoadImage: (String) -> Unit,
     revision: MessageRevisionActions?,
+    onExpand: () -> Unit = {},
+    selection: ChatSelection? = null,
 ) {
     when (row) {
         is ConversationRow.User -> Column {
@@ -117,21 +69,25 @@ import dev.remotegpt.client.*
             UserMessageActions(row.item.text, if (revision?.editableItemId == row.item.id && revision.edit == null)
                 ({ revision.onBegin(row.item.id) }) else null)
         }
-        is ConversationRow.AssistantBlock -> TimelineCard(
-            row.item.copy(
-                text = row.source,
-                imagePaths = if (row.isLastBlock) row.item.imagePaths else emptyList(),
-            ),
-            preview,
-            assistantOutput = row.showSync && row.index == 0,
-            assistantSyncing = syncing,
-            assistantConnected = connected,
-            assistantShowSync = row.showSync && row.index == 0,
-            imagePreviews = imagePreviews,
-            imageLoading = imageLoading,
-            onLoadImage = onLoadImage,
-            preparsedMarkdown = row.preparsed,
-        )
+        is ConversationRow.AssistantBlock -> CompositionLocalProvider(
+            LocalChatSelection provides selection, LocalReplyId provides row.item.identityKey,
+        ) {
+            TimelineCard(
+                row.item.copy(
+                    text = row.source,
+                    imagePaths = if (row.isLastBlock) row.item.imagePaths else emptyList(),
+                ),
+                preview,
+                assistantOutput = row.showSync && row.index == 0,
+                assistantSyncing = syncing,
+                assistantConnected = connected,
+                assistantShowSync = row.showSync && row.index == 0,
+                imagePreviews = imagePreviews,
+                imageLoading = imageLoading,
+                onLoadImage = onLoadImage,
+                preparsedMarkdown = row.preparsed,
+            )
+        }
         is ConversationRow.AssistantFallback -> TimelineCard(
             row.item, preview, assistantOutput = row.showSync, assistantSyncing = syncing,
             assistantConnected = connected, imagePreviews = imagePreviews,
@@ -140,7 +96,7 @@ import dev.remotegpt.client.*
         is ConversationRow.Question -> TimelineCard(row.item, preview)
         is ConversationRow.Execution -> ExecutionSummary(
             row.items, row.active, row.fileCount, row.imageCount, syncing, connected,
-            preview, turnStatus, imagePreviews, imageLoading, onLoadImage,
+            preview, turnStatus, imagePreviews, imageLoading, onLoadImage, onExpand,
         )
         is ConversationRow.Image -> TimelineCard(row.item, preview, imagePreviews = imagePreviews,
             imageLoading = imageLoading, onLoadImage = onLoadImage)
@@ -161,22 +117,29 @@ import dev.remotegpt.client.*
     imagePreviews: Map<String, String>,
     imageLoading: Set<String>,
     onLoadImage: (String) -> Unit,
+    onExpand: () -> Unit = {},
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val commands = steps.count { it.kind == "commandExecution" }
-    val unknown = steps.any { it.kind !in setOf("agentMessage", "commandExecution", "dynamicToolCall", "contextCompaction", "reasoning", "plan") }
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    val lastPage = (steps.size - 1).coerceAtLeast(0) / 20
+    val currentPage = page.coerceAtMost(lastPage)
+    val unknown = steps.any { it.kind !in knownTimelineKinds }
     val failures = steps.filter { it.failed }
     val status = when {
         active -> TaskStatus.RUNNING
         failures.isNotEmpty() -> TaskStatus.FAILED
+        turnStatus == "unknown" -> TaskStatus.UNKNOWN
         turnStatus == "interrupted" -> TaskStatus.INTERRUPTED
         steps.all { itemTaskStatus(it) == TaskStatus.COMPLETED } -> TaskStatus.COMPLETED
         else -> TaskStatus.UNKNOWN
     }
     val summary = when {
         failures.isNotEmpty() -> tr(R.string.ui_failed_operations_view_details, failures.size)
-        unknown -> tr(R.string.ui_execution_details_includes_unsupported_types)
         active -> tr(R.string.ui_output_receiving)
+        turnStatus == "unknown" -> tr(R.string.chat_execution_details)
+        imageCount > 0 -> tr(R.string.chat_execution_details)
+        unknown -> tr(R.string.ui_execution_details_includes_unsupported_types)
         commands > 0 -> tr(R.string.ui_commands_run_view_details, commands)
         else -> tr(R.string.ui_events_view_details, steps.size)
     }
@@ -191,7 +154,7 @@ import dev.remotegpt.client.*
         Column {
             Row(
                 Modifier.fillMaxWidth()
-                    .clickable(role = Role.Button, onClickLabel = if (expanded) tr(R.string.ui_collapse_execution_details) else tr(R.string.ui_view_execution_details)) { expanded = !expanded }
+                    .clickable(role = Role.Button, onClickLabel = if (expanded) tr(R.string.ui_collapse_execution_details) else tr(R.string.ui_view_execution_details)) { if (!expanded) onExpand(); expanded = !expanded }
                     .heightIn(min = 52.dp)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -201,9 +164,18 @@ import dev.remotegpt.client.*
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(summary, style = MaterialTheme.typography.bodySmall,
                         color = if (failures.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    if (imageCount > 0 || active && commands > 0) {
+                        val counts = listOfNotNull(
+                            if (imageCount > 0) tr(R.string.chat_viewed_images, imageCount) else null,
+                            if (commands > 0) tr(R.string.chat_command_count, commands) else null,
+                            if (steps.size > imageCount + commands) tr(R.string.chat_other_count, steps.size - commands - imageCount) else null,
+                        )
+                        Text(counts.joinToString(" · "), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     runningCommand?.let {
                         Text("\$ $it", style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                            color = sessionColors().path, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                     }
                 }
                 // "Synced" is the quiet default, and a live turn already shows its spinner.
@@ -214,7 +186,14 @@ import dev.remotegpt.client.*
             Disclosure(expanded) {
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    steps.forEach { item ->
+                    // Bound composition even for a turn with hundreds of images.
+                    if (lastPage > 0) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = { page = currentPage - 1 }, enabled = currentPage > 0) { Text(tr(R.string.chat_prev)) }
+                        Text("${currentPage + 1} / ${lastPage + 1}", style = MaterialTheme.typography.labelMedium)
+                        TextButton(onClick = { page = currentPage + 1 }, enabled = currentPage < lastPage) { Text(tr(R.string.chat_next)) }
+                    }
+                    steps.subList(currentPage * 20, minOf(steps.size, (currentPage + 1) * 20)).forEach { item ->
                         key(item.identityKey) {
                             TimelineCard(item, preview, imagePreviews = imagePreviews, imageLoading = imageLoading, onLoadImage = onLoadImage)
                         }
@@ -243,6 +222,7 @@ import dev.remotegpt.client.*
                 .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (failed || items.any { !it.complete }) TaskStatusIcon(if (failed) TaskStatus.FAILED else TaskStatus.RUNNING)
+                else Icon(WorkbenchIcons.Difference, null, Modifier.size(16.dp), tint = sessionColors().keyword)
                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(if (failed) tr(R.string.ui_file_changes_failed) else if (grouped.isNotEmpty()) trq(R.plurals.chat_turn_files, grouped.size) else tr(R.string.ui_file_change_details),
                         style = MaterialTheme.typography.labelMedium)
@@ -275,9 +255,23 @@ import dev.remotegpt.client.*
 
 @Composable private fun ChangeCounts(counts: Pair<Int, Int>?) {
     if (counts == null) return
+    val syntax = sessionColors()
+    val style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("+${counts.first}", style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), color = accentColor(WorkbenchAccent.TEAL))
-        Text("−${counts.second}", style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.error)
+        Text("+${counts.first}", style = style, color = if (counts.first == 0) MaterialTheme.colorScheme.onSurfaceVariant else syntax.added)
+        Text("−${counts.second}", style = style, color = if (counts.second == 0) MaterialTheme.colorScheme.onSurfaceVariant else syntax.removed)
+    }
+}
+
+// Prefix file contents only in the patch viewer. Preserve the original data,
+// final newline and empty interior lines, including when the file starts with + or -.
+internal fun FileEdit.patchText(): String {
+    val sign = when (kind) { "add" -> '+'; "delete" -> '-'; else -> return diff }
+    return buildString {
+        diff.forEachIndexed { index, char ->
+            if (index == 0 || diff[index - 1] == '\n') append(sign)
+            append(char)
+        }
     }
 }
 
@@ -293,9 +287,10 @@ import dev.remotegpt.client.*
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = tr(R.string.chat_show_diff, path)) { expanded = !expanded }
             .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(WorkbenchIcons.FileCode, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(WorkbenchIcons.FileCode, null, Modifier.size(16.dp), tint = sessionColors().path)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                Text(path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), color = sessionColors().path)
                 if (showParent) path.substringBeforeLast('/', "").takeIf { it.isNotBlank() }?.let {
                     Text(it, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -307,7 +302,10 @@ import dev.remotegpt.client.*
         Disclosure(expanded) {
             Column {
                 SelectionContainer { Text(path, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
-                DiffContent(edits.joinToString("\n\n") { it.diff.ifBlank { tr(R.string.ui_the_server_did_not_provide_a_diff) } })
+                if (edits.any { it.truncated }) Text(tr(R.string.ui_cached_output_tail), Modifier.padding(horizontal = 12.dp),
+                    style = MaterialTheme.typography.bodySmall, color = sessionColors().literal)
+                val missing = tr(R.string.ui_the_server_did_not_provide_a_diff)
+                DiffContent(remember(edits, missing) { edits.joinToString("\n\n") { it.patchText().ifEmpty { missing } } })
             }
         }
     }

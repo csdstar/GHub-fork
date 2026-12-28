@@ -136,19 +136,20 @@ internal object ChatMathRenderer {
     }
 }
 
-@Composable internal fun DisplayMath(raw: String) {
+@Composable internal fun DisplayMath(raw: String, node: ASTNode? = null) {
+    val target = rememberRenderedTarget(node, raw, atomic = true)
     val drawable = LocalMathDrawables.current[raw]
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         // Reserve an action slot outside the scroll area; never cover the formula.
         Box(Modifier.weight(1f).heightIn(min = 48.dp).horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
             contentAlignment = Alignment.CenterStart) {
-            if (drawable == null) Text(raw, style = MaterialTheme.typography.bodyLarge)
+            if (drawable == null) Text(raw, modifier = Modifier.selectableRun(target), style = MaterialTheme.typography.bodyLarge)
             else {
                 val density = LocalDensity.current
                 MathCanvas(raw, drawable, Modifier.size(
                     with(density) { drawable.intrinsicWidth.toDp() },
                     with(density) { drawable.intrinsicHeight.toDp() },
-                ))
+                ).selectableRun(target))
             }
         }
         ConversationCopyButton(mathSource(raw), tr(R.string.ui_copy_formula))

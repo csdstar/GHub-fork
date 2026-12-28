@@ -21,7 +21,9 @@ internal fun compactConversation(conversation: Conversation): Conversation {
         item.copy(
             text = if (item.kind in setOf("agentMessage", "userMessage", "plan")) item.text else item.text.takeLast(8_192),
             imagePaths = item.imagePaths.take(8),
-            fileEdits = item.fileEdits.take(8).map { it.copy(diff = it.diff.takeLast(8_192)) },
+            fileEdits = item.fileEdits.take(8).map {
+                it.copy(diff = it.diff.takeLast(8_192), truncated = it.truncated || it.diff.length > 8_192)
+            },
             commandExecution = item.commandExecution?.let {
                 it.copy(outputTruncated = it.outputTruncated || item.text.length > 8_192)
             },

@@ -60,7 +60,26 @@ proxy 通道使用原始字节流，无 PTY；stderr 单独读取。终端功能
 
 第一次打开会话时，客户端通过 `thread/resume` 建立订阅并读取历史。同一连接内再次打开时复用订阅和已同步正文。重建连接后重新订阅，并与服务端历史合并。
 
-CLI 和手机共享同一个用户、配置目录及 daemon 时，可订阅同一持久化会话，继续处理原任务和审批。
+### 多端使用与写入冲突
+
+打开已有会话时，先展示 Room 缓存和草稿。非归档会话调用 `thread/resume` 并传入 `excludeTurns: true`，再用 `thread/turns/list` 按时间倒序取 20 轮完整条目。SessionSync 在每条连接内分别串行化订阅和历史读取，Timeline 按轮次和条目 ID 合并推送与快照。已经订阅且历史没有变脏的会话可以复用。归档会话仅读取历史。恢复操作本身不发送用户消息。
+
+普通 `codex` 通常从新会话开始。普通 `codex resume <ID>` 在 CLI 使用的后端加载旧会话，是否与 GHub 使用同一个 daemon 取决于 CLI 版本、启动选项和环境。使用 `--no-daemon` 会启动独立后端。GHub 通过 SSH 运行 `codex app-server proxy`，可选 `--sock` 指定控制套接字。手机没有接管终端或复用 CLI 的 PTY。一个 App Server 可以服务多个客户端，同一个持久化会话的写入则由服务端实例持有。不同后端即使共享同一用户、工作目录和 CODEX_HOME，也可能竞争同一个 writer。
+
+建议在 GPU 服务器上以与 GHub 相同的用户、CODEX_HOME 和控制套接字运行以下命令。先用 `codex resume --help` 检查版本，默认套接字写作 `unix://`，自定义套接字写作 `unix:///绝对路径`。这指向运行 CLI 的那台机器。
+
+```sh
+codex --remote unix://
+codex resume --remote unix:// "$THREAD_ID"
+```
+
+同一服务上的客户端可一起订阅。由一个客户端发送或审批后，另一端可能已收到状态变化，请先核对再操作。共享服务不保证同一轮允许并发启动两次。普通 CLI 已在执行实验时，让它继续运行即可，不需要停进程、删锁或编辑 rollout。等正常释放后在手机点「重试读写」。其他客户端结束一轮不一定会释放 writer。
+
+在两个独立 0.165.0 App Server、一个隔离的 CODEX_HOME 和本地模拟模型上，第二个服务的 `thread/resume` 返回 -32600 和 `already has an active writer`，`thread/read` 与 `thread/turns/list` 仍可以读到落盘内容。运行中的轮次在所有者上为 inProgress，在另一服务上可能是 interrupted，完成落盘后两端均读到 completed 和回复。所有者退出后重试恢复成功。同一服务上的两个 WebSocket 客户端恢复成功，能共同收到完成推送。其他版本的锁、历史可见性与状态字段可能变化。
+
+GHub 仅在明确的写入冲突下降级。只读会话不订阅、不提交审批、不启动或停止任务。前台轮询选中会话最近一轮的正文，轮次变化时补读最新一页。显示的内容可能落后于实时流，跨进程的 interrupted 按进度待确认处理。网络故障时保留已有缓存。返回会话、刷新与轮询不反复请求 writer。点击「重试读写」才在该模式下再次恢复，成功后重新同步历史、队列和目标。重启应用会重新判断权限。
+
+参考 [App Server 协议](https://developers.openai.com/codex/app-server)、[CLI 参数](https://developers.openai.com/codex/cli/reference/) 和 [Codex 服务端恢复测试](https://github.com/openai/codex/blob/rust-v0.165.0/codex-rs/app-server/tests/suite/v2/thread_resume.rs#L361-L397)及 [CLI 启动策略](https://github.com/openai/codex/blob/rust-v0.165.0/codex-rs/tui/src/daemon_startup.rs#L61-L88)。
 
 ### 首条消息之前
 

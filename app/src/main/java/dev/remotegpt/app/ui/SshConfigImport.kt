@@ -1,0 +1,235 @@
+package dev.remotegpt.app.ui
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import dev.remotegpt.app.R
+import dev.remotegpt.app.WorkbenchViewModel
+import dev.remotegpt.app.data.OpenSshConfig
+import dev.remotegpt.app.data.identityFileName
+import dev.remotegpt.app.tr
+import dev.remotegpt.client.*
+import kotlinx.coroutines.*
+
+internal suspend fun readPrivateKeyDocument(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+    val bytes = context.contentResolver.openInputStream(uri)?.use { readLimited(it, 65536) }
+        ?: error("Cannot read document")
+    try {
+        val key = bytes.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF").trim()
+        val header = key.substringBefore('\n').trimEnd()
+        require(header.startsWith("-----BEGIN ") && header.endsWith("PRIVATE KEY-----") &&
+            key.endsWith(header.replaceFirst("BEGIN", "END")))
+        key.replace("\r\n", "\n") + "\n"
+    } finally { bytes.fill(0) }
+}
+
+internal suspend fun linkIdentityFiles(
+    context: Context, folder: Uri, paths: List<String>,
+): Map<String, Credential> = withContext(Dispatchers.IO) {
+    val requested = paths.mapNotNull { path -> identityFileName(path)?.let { path to it } }.toMap()
+    val names = requested.values.toSet()
+    val root = DocumentsContract.getTreeDocumentId(folder)
+    val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, root)
+    val projection = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+    val files = mutableMapOf<String, Uri?>()
+    context.contentResolver.query(children, projection, null, null, null)?.use { cursor ->
+        require(cursor.count <= 4096)
+        while (cursor.moveToNext()) {
+            val name = cursor.getString(1) ?: continue
+            if (name !in names || cursor.getString(2) == Document.MIME_TYPE_DIR) continue
+            val id = cursor.getString(0) ?: continue
+            // Providers can expose two different documents with the same display name.
+            files[name] = if (name in files) null else DocumentsContract.buildDocumentUriUsingTree(folder, id)
+        }
+    } ?: error("Cannot list folder")
+    val linked = mutableMapOf<String, Credential>()
+    for ((name, uri) in files) {
+        if (uri == null) continue
+        ensureActive()
+        try {
+            linked[name] = Credential(privateKey = readPrivateKeyDocument(context, uri))
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { /* Keep individual selection available for unreadable keys. */ }
+    }
+    requested.mapNotNull { (path, name) -> linked[name]?.let { path to it } }.toMap()
+}
+
+@Composable internal fun rememberSshConfigImport(vm: WorkbenchViewModel): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var config by remember { mutableStateOf<OpenSshConfig?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                config = withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { readLimited(it, OpenSshConfig.MAX_BYTES) }
+                        ?: error("Cannot read document")
+                    OpenSshConfig.parse(bytes.decodeToString(throwOnInvalidSequence = true))
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { vm.message(tr(R.string.ssh_config_failed)) }
+        }
+    }
+    config?.let { file ->
+        key(file) {
+            SshConfigDialog(file, { config = null }) { names, keys, username ->
+                config = null
+                vm.importSshConfig(file, names, keys, username)
+            }
+        }
+    }
+    return { picker.launch(arrayOf("*/*")) }
+}
+
+@Composable internal fun SshConfigDialog(
+    config: OpenSshConfig, dismiss: () -> Unit,
+    submit: (Set<String>, Map<String, Credential>, String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val all = remember(config) { config.entries.mapTo(linkedSetOf()) { it.profile.name } }
+    var selected by remember { mutableStateOf<Set<String>>(if (all.size == 1) all else emptySet()) }
+    val chosen = remember(selected) { config.entries.filter { it.profile.name in selected } }
+    val missingUser = chosen.any { entry -> entry.endpoints.any { it.username.isBlank() } }
+    val paths = remember(chosen) { chosen.flatMap { it.keys.values }.distinct() }
+    var username by remember { mutableStateOf("") }
+    var reviewing by remember { mutableStateOf(false) }
+    var credentials by remember { mutableStateOf<Map<String, Credential>>(emptyMap()) }
+    var pending by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var linking by remember { mutableStateOf(false) }
+    var linkResult by remember { mutableStateOf<String?>(null) }
+    val unlinked = paths.filter { it !in credentials && identityFileName(it) != null }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) linking = false
+        else scope.launch {
+            try {
+                val matches = linkIdentityFiles(context, uri, unlinked)
+                credentials = credentials + matches
+                linkResult = tr(R.string.ssh_link_result, matches.size, unlinked.size)
+                error = null
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = tr(R.string.ssh_link_failed) }
+            finally { linking = false }
+        }
+    }
+    val selectKey = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val path = pending
+        if (path == null || uri == null) pending = null
+        else scope.launch {
+            try {
+                val key = readPrivateKeyDocument(context, uri)
+                credentials = credentials + (path to Credential(privateKey = key))
+                error = null
+            } catch (e: CancellationException) { throw e }
+            catch (_: IllegalArgumentException) { error = tr(R.string.ui_select_a_private_key_not_a_pub) }
+            catch (_: Exception) { error = tr(R.string.ui_cannot_read_private_key) }
+            finally { pending = null }
+        }
+    }
+    fun back() {
+        if (linking || pending != null) return
+        if (reviewing) { reviewing = false; error = null; linkResult = null } else dismiss()
+    }
+    AlertDialog(
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        onDismissRequest = ::back,
+        title = { Text(tr(if (reviewing) R.string.ssh_config_review else R.string.ssh_config_import)) },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!reviewing) {
+                    item {
+                        Text(tr(R.string.ssh_config_choose, selected.size, all.size), style = MaterialTheme.typography.bodyMedium)
+                        if (config.partial || config.skipped > 0) Text(tr(R.string.ssh_config_partial, config.skipped),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { selected = if (selected == all) emptySet() else all }) {
+                            Text(tr(if (selected == all) R.string.ssh_config_clear else R.string.chat_select_all))
+                        }
+                    }
+                    items(config.entries, key = { it.profile.name }) { entry ->
+                        val alias = entry.profile.name
+                        val checked = alias in selected
+                        Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
+                            selected = if (it) selected + alias else selected - alias
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked, onCheckedChange = null)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                                Text(alias, style = MaterialTheme.typography.titleSmall)
+                                Text(entry.endpoints.joinToString(" → ") { endpoint ->
+                                    val user = endpoint.username.takeIf { it.isNotEmpty() }?.plus("@").orEmpty()
+                                    user + endpoint.host + ":" + endpoint.port
+                                }, style = MaterialTheme.typography.bodySmall)
+                                Text(authenticationSummary(entry.profile.endpoint, null), style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                } else {
+                    item {
+                        Text(tr(R.string.ssh_config_confirm, chosen.size), style = MaterialTheme.typography.bodyMedium)
+                        if (missingUser) OutlinedTextField(username, { username = it }, singleLine = true,
+                            label = { Text(tr(R.string.ssh_config_user)) }, modifier = Modifier.fillMaxWidth())
+                        if (paths.isNotEmpty()) Text(tr(R.string.ssh_config_key_hint),
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
+                        if (unlinked.isNotEmpty()) OutlinedButton(enabled = !linking && pending == null, onClick = {
+                            linking = true
+                            linkResult = null
+                            try { folderPicker.launch(null) }
+                            catch (_: android.content.ActivityNotFoundException) {
+                                error = tr(R.string.ssh_link_failed)
+                                linking = false
+                            }
+                        }) { Text(tr(R.string.ssh_link_folder)) }
+                        if (linking) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        linkResult?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    items(paths, key = { it }) { path ->
+                        val credential = credentials[path]
+                        Column(Modifier.fillMaxWidth()) {
+                            HorizontalDivider()
+                            Text(path, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                            Text(chosen.filter { path in it.keys.values }.joinToString { it.profile.name },
+                                style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(enabled = !linking && pending == null, onClick = {
+                                pending = path
+                                selectKey.launch(arrayOf("*/*"))
+                            }) { Text(tr(if (credential == null) R.string.ui_import_private_key else R.string.ui_key_imported_replace)) }
+                            if (credential != null) {
+                                SecretField(credential.passphrase, { credentials = credentials + (path to credential.copy(passphrase = it)) },
+                                    R.string.ui_key_passphrase_optional, !linking && pending == null)
+                                TextButton(enabled = !linking && pending == null, onClick = { credentials = credentials - path; linkResult = null }) { Text(tr(R.string.ssh_config_unlink)) }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                TextButton(enabled = !linking && pending == null && selected.isNotEmpty() &&
+                    (!reviewing || !missingUser || username.isNotBlank()), onClick = {
+                    if (reviewing) submit(selected, credentials.filterKeys { it in paths }, username.trim())
+                    else reviewing = true
+                }) { Text(tr(if (reviewing) R.string.ssh_config_save else R.string.ssh_config_next)) }
+            }
+        },
+        dismissButton = { TextButton(onClick = ::back) { Text(tr(if (reviewing) R.string.ui_back else R.string.ui_cancel)) } },
+    )
+}

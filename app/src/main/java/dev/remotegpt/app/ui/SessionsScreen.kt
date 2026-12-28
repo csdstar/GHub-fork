@@ -100,7 +100,17 @@ import dev.remotegpt.client.*
     val composerDraft = draft.composerDraft()
     val archived = state.thread?.archived == true
     val problem = ws.threadProblems[thread]
+    val readOnly = problem?.readOnly == true
+    var explain by remember(thread) { mutableStateOf(false) }
+    if (explain && problem != null) AlertDialog(
+        onDismissRequest = { explain = false }, title = { Text(tr(R.string.session_error_details)) },
+        text = { androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(problem.diagnostic, Modifier.verticalScroll(rememberScrollState()))
+        } },
+        confirmButton = { TextButton(onClick = { explain = false }) { Text(tr(R.string.ui_close)) } },
+    )
     val listState = rememberLazyListState()
+    val selection = remember(state.activeHost, thread) { ChatSelection() }
     var rename by remember { mutableStateOf(false) }
     var confirmRetry by remember { mutableStateOf(false) }
     // These values live in Workbench's per-host/per-thread SaveableStateProvider,
@@ -201,7 +211,7 @@ import dev.remotegpt.client.*
         goal = ws.goals[thread], initialObjective = dev.remotegpt.client.sessionCommand(draft.text)
             ?.takeIf { it.name == "/goal" }?.argument.orEmpty(),
         supported = ws.goalSupported == true, busy = thread in ws.goalBusy,
-        enabled = ws.connection == ConnectionStatus.ONLINE && !archived,
+        enabled = ws.connection == ConnectionStatus.ONLINE && !archived && problem == null,
         onDismiss = { vm.showGoalEditor(false) },
         onSave = { objective, budget -> vm.changeGoal(thread, objective = objective, budget = budget) },
         onStatus = { vm.changeGoal(thread, status = it) }, onClear = { vm.changeGoal(thread, clear = true) },
@@ -224,14 +234,32 @@ import dev.remotegpt.client.*
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             if (problem != null) Spacer(Modifier.height(LocalWorkbenchTopInset.current))
             if (problem != null) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(if (problem.unavailable) tr(R.string.ui_session_not_found_on_server) else tr(R.string.ui_could_not_restore_session), style = MaterialTheme.typography.titleMedium)
-                    Text(problem.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { vm.refreshConversation() }, enabled = ws.connection == ConnectionStatus.ONLINE && !ws.loadingHistory) {
-                            Icon(WorkbenchIcons.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr(R.string.ui_check_again))
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Text(when {
+                        readOnly -> problem.detail
+                        problem.unavailable -> tr(R.string.ui_session_not_found_on_server)
+                        else -> tr(R.string.ui_could_not_restore_session)
+                    }, style = MaterialTheme.typography.titleSmall)
+                    Text(when {
+                        !readOnly -> problem.detail
+                        problem.syncFailed || !outputConnected -> tr(R.string.session_snapshot_failed)
+                        turnStatus == "unknown" -> tr(R.string.session_snapshot_uncertain)
+                        else -> tr(R.string.session_snapshot)
+                    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(verticalArrangement = Arrangement.Center) {
+                        TextButton(onClick = {
+                            if (!outputConnected) vm.connect() else if (readOnly) vm.retryThreadWrite() else vm.refreshConversation()
+                        }, enabled = !ws.loadingHistory && !ws.connection.busy) {
+                            Text(tr(when {
+                                !outputConnected -> R.string.ui_connect
+                                readOnly -> R.string.session_retry_write
+                                else -> R.string.ui_check_again
+                            }))
                         }
-                        TextButton(onClick = { vm.backToProjects() }) { Text(tr(R.string.ui_back_to_project)) }
+                        if (readOnly) IconButton(onClick = vm::refreshConversation, enabled = outputConnected && !ws.loadingHistory) {
+                            Icon(WorkbenchIcons.Refresh, tr(R.string.ui_sync_session), Modifier.size(18.dp))
+                        } else TextButton(onClick = { vm.backToProjects() }) { Text(tr(R.string.ui_back_to_project)) }
+                        IconButton(onClick = { explain = true }) { Icon(WorkbenchIcons.Info, tr(R.string.session_error_details), Modifier.size(18.dp)) }
                         if (canRemoveEmptyRecord(ws, thread)) TextButton(onClick = { vm.removeEmptyRecord(thread) }) { Text(tr(R.string.ui_remove_empty_local_record)) }
                     }
                 }
@@ -256,6 +284,7 @@ import dev.remotegpt.client.*
                             scope.launch { listState.animateScrollToItem(firstPendingIndex) }
                         }
                     }
+                    if (readOnly) return@ConversationViewport
                     if (draft.delivery == "uncertain") {
                         InfoCard(tr(R.string.ui_your_last_message_has_an_unconfirmed_delivery), tr(R.string.ui_history_checked_unlock_draft)) { confirmRetry = true }
                     }
@@ -292,7 +321,11 @@ import dev.remotegpt.client.*
                     if (ws.permissionEditorThread == thread) PermissionPickerSheet(ws.permissions[thread] ?: PermissionSettings(),
                         onApply = { approval, sandbox -> vm.applyPermissions(approval, sandbox) }, onDismiss = { vm.showPermissionEditor(false) })
                 }) { listPadding, dockHeight ->
-                LazyColumn(Modifier.align(Alignment.TopCenter).widthIn(max = 760.dp).fillMaxSize().workbenchBackdropSource().nestedScroll(scrollIntent), state = listState, contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyColumn(
+                    Modifier.align(Alignment.TopCenter).widthIn(max = 760.dp).fillMaxSize().workbenchBackdropSource()
+                        .nestedScroll(scrollIntent).chatSelectionInput(selection) { userScrolling = false; followingLatest = false },
+                    state = listState, contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     if (state.conversation?.nextCursor != null) item(key = "control:older") { TextButton(onClick = { followingLatest = false; vm.loadOlder() }, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.ui_load_earlier_messages)) } }
                     if (ws.loadingHistory && timeline.isEmpty()) item(key = "control:syncing") {
                         SyncStatusRow(tr(R.string.ui_syncing_session_messages), Modifier.padding(vertical = 18.dp))
@@ -304,7 +337,7 @@ import dev.remotegpt.client.*
                     } }
                     items(rows, key = { it.key }, contentType = { it.contentType }) { row ->
                         ConversationRowContent(
-                            row = row,
+                            row = row, selection = selection,
                             preview = vm::previewImage,
                             turnStatus = turnStatus.takeIf { ws.results[thread]?.turnId == row.turnId },
                             syncing = outputSyncing,
@@ -312,6 +345,7 @@ import dev.remotegpt.client.*
                             imagePreviews = ws.imagePreviews,
                             imageLoading = ws.imageLoading,
                             onLoadImage = vm::loadImagePreview,
+                            onExpand = { followingLatest = false },
                             revision = revision.takeIf { row.turnId == editableMessage?.turnId || row.turnId == draft.edit?.turnId },
                         )
                     }
@@ -320,14 +354,14 @@ import dev.remotegpt.client.*
                     // following rows atomically instead of leaving an animated placement layer
                     // at the old height.
                     items(approvals, key = { "approval:${it.request.key}" }) { pending ->
-                        ApprovalCard(pending, enabled = ws.connection == ConnectionStatus.ONLINE) { vm.approve(pending.request, it) }
+                        ApprovalCard(pending, enabled = outputConnected && !readOnly) { vm.approve(pending.request, it) }
                     }
                     items(questions, key = { "question:${it.request.key}" }) { pending ->
-                        UserQuestionsCard(pending, enabled = ws.connection == ConnectionStatus.ONLINE) { vm.answerQuestions(pending.request, it) }
+                        UserQuestionsCard(pending, enabled = outputConnected && !readOnly) { vm.answerQuestions(pending.request, it) }
                     }
                     val task = taskStatus(turnStatus, active = state.conversation?.activeTurn != null, approval = approvals.isNotEmpty(),
                         question = questions.any { it.request.isBlocking })
-                    if (problem == null && task != null && (task != TaskStatus.COMPLETED || timeline.none { it.kind == "agentMessage" && it.complete && it.turnId == ws.results[thread]?.turnId })) item(key = "control:task-status") {
+                    if ((problem == null || readOnly) && task != null && (task != TaskStatus.COMPLETED || timeline.none { it.kind == "agentMessage" && it.complete && it.turnId == ws.results[thread]?.turnId })) item(key = "control:task-status") {
                         TaskStatusLabel(task, text = when (task) {
                             TaskStatus.FAILED -> tr(R.string.ui_this_turn_failed_check_the_execution_details)
                             TaskStatus.INTERRUPTED -> tr(R.string.ui_this_turn_was_interrupted)
@@ -335,7 +369,8 @@ import dev.remotegpt.client.*
                         })
                     }
                 }
-                RiseIn(!followingLatest && !nearBottom && timeline.isNotEmpty(),
+                SelectionOverlay(selection, listState, listPadding)
+                RiseIn(!selection.active && !followingLatest && !nearBottom && timeline.isNotEmpty(),
                     Modifier.align(Alignment.BottomEnd).padding(bottom = dockHeight).padding(12.dp)) {
                     FilledTonalButton(
                         onClick = { userScrolling = false; followingLatest = true },
@@ -361,10 +396,12 @@ import dev.remotegpt.client.*
             cwd = state.thread?.cwd.orEmpty(), archived = archived,
             onFiles = if (ws.selectedProject?.startsWith('/') == true) ({ onOptionsChange(false); vm.selectTab(WorkspaceTab.FILES) }) else null,
             onTerminal = if (ws.selectedProject?.startsWith('/') == true) ({ onOptionsChange(false); vm.selectTab(WorkspaceTab.TERMINAL) }) else null,
-            onMode = if (!archived) ({ onOptionsChange(false); vm.showModePicker() }) else null,
+            readOnly = readOnly,
+            accessLabel = if (outputConnected && !archived && problem == null && !ws.loadingHistory) tr(R.string.session_write) else null,
+            onMode = if (!archived && !readOnly) ({ onOptionsChange(false); vm.showModePicker() }) else null,
             modeLabel = tr(if (composerDraft.mode == "plan") R.string.ui_mode_plan else R.string.ui_mode_execute),
-            onGoal = if (ws.connection == ConnectionStatus.ONLINE && !archived) ({ onOptionsChange(false); vm.showGoalEditor() }) else null,
-            onPermissions = if (ws.connection == ConnectionStatus.ONLINE && !archived) ({ onOptionsChange(false); vm.showPermissionEditor() }) else null,
+            onGoal = if (ws.connection == ConnectionStatus.ONLINE && !archived && !readOnly) ({ onOptionsChange(false); vm.showGoalEditor() }) else null,
+            onPermissions = if (ws.connection == ConnectionStatus.ONLINE && !archived && !readOnly) ({ onOptionsChange(false); vm.showPermissionEditor() }) else null,
             permissionLabel = permissionSummaryText(ws.permissions[thread] ?: PermissionSettings()),
             onRefresh = { onOptionsChange(false); vm.refreshConversation() },
             onRename = { onOptionsChange(false); rename = true },
@@ -437,10 +474,12 @@ import dev.remotegpt.client.*
     onRefresh: () -> Unit, onRename: () -> Unit, onArchive: () -> Unit,
     onFiles: (() -> Unit)? = null, onTerminal: (() -> Unit)? = null,
     onMode: (() -> Unit)? = null, modeLabel: String? = null,
+    readOnly: Boolean = false, accessLabel: String? = null,
     onGoal: (() -> Unit)? = null, onPermissions: (() -> Unit)? = null, permissionLabel: String? = null,
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text(tr(R.string.ui_session_options), Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
+        accessLabel?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.primary) }
         if (cwd.isNotBlank()) Text(cwd, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Project tools live here rather than in the app bar, so the conversation header stays quiet.
         onFiles?.let { SheetAction(tr(R.string.ui_files), WorkbenchIcons.FolderOpen, onClick = it) }
@@ -449,7 +488,7 @@ import dev.remotegpt.client.*
         onGoal?.let { SheetAction(tr(R.string.ui_goal_title), WorkbenchIcons.Goal, onClick = it) }
         onPermissions?.let { SheetAction(tr(R.string.ui_permissions), WorkbenchIcons.Key, supporting = permissionLabel, onClick = it) }
         SheetAction(tr(R.string.ui_sync_session), WorkbenchIcons.Refresh, onClick = onRefresh)
-        SheetAction(tr(R.string.ui_rename), WorkbenchIcons.Edit, onClick = onRename)
-        SheetAction(if (archived) tr(R.string.ui_restore_session) else tr(R.string.ui_archive_session), WorkbenchIcons.Archive, onClick = onArchive)
+        if (!readOnly) SheetAction(tr(R.string.ui_rename), WorkbenchIcons.Edit, onClick = onRename)
+        if (!readOnly) SheetAction(if (archived) tr(R.string.ui_restore_session) else tr(R.string.ui_archive_session), WorkbenchIcons.Archive, onClick = onArchive)
     }
 }

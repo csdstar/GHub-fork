@@ -30,6 +30,38 @@ class ConversationActionsDeviceTest {
         assertEquals(if (expected) label(R.string.ui_copied) else null, state)
     }
 
+    @Test fun wholeReplyOpensAsOneSelectableDocument() {
+        val reply = "A\n\n    indented\n".repeat(120)
+        compose.setContent { WorkbenchTheme { ReplyActions(reply) } }
+        compose.onNodeWithTag("select-reply").performClick()
+        val reader = compose.onNodeWithTag("reply-reader")
+        reader.assertIsDisplayed()
+        reader.performTextInputSelection(androidx.compose.ui.text.TextRange(1, 802))
+        compose.onNodeWithContentDescription(label(R.string.chat_copy_selection)).performClick()
+        compose.runOnIdle { assertEquals(reply.substring(1, 802), clipboard()) }
+    }
+
+    @Test fun holdingSelectionAtTheBottomReachesTextBelowTheViewport() {
+        val reply = (1..160).joinToString("\n\n") { "Paragraph $it" }
+        compose.setContent { WorkbenchTheme { ReplyReader(reply) {} } }
+        val reader = compose.onNodeWithTag("reply-reader")
+        reader.performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(30f, 18f))
+            advanceEventTime(800)
+            moveTo(androidx.compose.ui.geometry.Offset(40f, 20f))
+            moveTo(androidx.compose.ui.geometry.Offset(center.x, height - 2f), 120)
+        }
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(350)
+        fun end() = reader.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange].max
+        val first = end()
+        compose.mainClock.advanceTimeBy(900)
+        val second = end()
+        reader.performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
+        assertTrue("Selection should advance offscreen: $first -> $second", first > 0 && second > first)
+    }
+
     @Test fun copyTargetsHaveStableBoundsAndFeedbackTracksLatestContent() {
         val user = "用户原文\n\t$" + "value"
         val reply = "**完整回复**\n\n\\(x^2\\)"

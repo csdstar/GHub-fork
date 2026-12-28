@@ -66,8 +66,10 @@ class SshConnection private constructor(val profile: HostProfile, private val ch
                     chain += ssh
                     ssh.connectTimeout = 20_000
                     ssh.timeout = 120_000 // allows host-key and interactive dialogs
+                    val verificationStarted = java.util.concurrent.atomic.AtomicBoolean()
                     ssh.addHostKeyVerifier(object : HostKeyVerifier {
                         override fun verify(hostname: String, port: Int, key: PublicKey): Boolean {
+                            verificationStarted.set(true)
                             val bytes = Buffer.PlainBuffer().putPublicKey(key).compactData
                             val fingerprint = "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes))
                             if (!runPromptInterruptibly(callerJob) {
@@ -81,8 +83,13 @@ class SshConnection private constructor(val profile: HostProfile, private val ch
                         if (cause != null) runCatching { ssh.close() }
                     }
                     try {
-                        if (previous == null) ssh.connect(endpoint.host, endpoint.port)
-                        else ssh.connectVia(previous.newDirectConnection(endpoint.host, endpoint.port))
+                        try {
+                            if (previous == null) ssh.connect(endpoint.host, endpoint.port)
+                            else ssh.connectVia(previous.newDirectConnection(endpoint.host, endpoint.port))
+                        } catch (e: java.io.IOException) {
+                            if (!verificationStarted.get() && isConnectionReset(e)) throw SshHandshakeReset(e)
+                            throw e
+                        }
                         ensureActive()
                         val secret = prompts.credential(endpoint.credentialId)
                         when (endpoint.auth) {

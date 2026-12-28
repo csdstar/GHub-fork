@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionPollScheduleTest {
+    @Test fun selectedUnsubscribedHistoryDoesNotWaitAnIdleMinute() {
+        val schedule = SessionPollSchedule()
+        val target = SessionPollSchedule.Target("other-writer", selected = true, readOnly = true)
+        schedule.pushed(target.id, 0)
+        assertTrue(schedule.targets(listOf(target), 4_999, true).isEmpty())
+        assertEquals(listOf(target), schedule.targets(listOf(target), 6_000, true))
+        assertTrue(schedule.targets(listOf(target), 6_000, false).isEmpty())
+    }
+
     @Test fun subscribedStreamsUseWatchdogAndUnsubscribedActiveThreadsStayPrompt() {
         val schedule = SessionPollSchedule()
         val pushed = SessionPollSchedule.Target("push", selected = true, active = true, subscribed = true)

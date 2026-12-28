@@ -2,6 +2,9 @@ package dev.remotegpt.client
 
 import kotlinx.serialization.json.*
 
+/** Access is local to this connection. Never infer it from a cached ThreadSummary. */
+data class ThreadAccess(val summary: ThreadSummary, val conflict: RpcException? = null)
+
 class CodexApi(val rpc: RpcClient) {
     private fun configuredThread(result: JsonObject): ThreadSummary {
         val thread = threadSummary(result.obj("thread"))
@@ -40,7 +43,19 @@ class CodexApi(val rpc: RpcClient) {
         "sortDirection" to str("desc"), "itemsView" to str("full")))
 
     /** Open the same thread, including empty threads created by older clients. */
-    suspend fun resumeOrReadEmpty(id: String): ThreadSummary {
+    suspend fun resumeOrReadEmpty(id: String): ThreadAccess {
+        val access = try {
+            ThreadAccess(resumeWritable(id))
+        } catch (e: RpcException) {
+            if (restoreFailure(e) != RestoreFailure.WRITER) throw e
+            // Another server owns the rollout. Neither read nor turns/list attaches a writer.
+            ThreadAccess(threadSummary(read(id).obj("thread")), e)
+        }
+        if (access.summary.id != id) throw ClientStateException(ClientErrorCode.THREAD_ID_MISMATCH, "Server returned mismatched thread ID")
+        return access
+    }
+
+    private suspend fun resumeWritable(id: String): ThreadSummary {
         try {
             return configuredThread(resume(id))
         } catch (e: RpcException) {

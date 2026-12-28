@@ -111,21 +111,21 @@ private fun buildConversationRowsFromPreparsed(
     turns.forEach { (turnId, items) ->
         items.filter { it.kind == "userMessage" }.forEach { add(ConversationRow.User(it)) }
 
-        items.filter { it.kind == "agentMessage" && it.questions.isNotEmpty() }
+        items.filter { it.kind != "userMessage" && it.questions.isNotEmpty() }
             .forEach { add(ConversationRow.Question(it)) }
 
         val steps = items.filter {
             it.kind != "userMessage" && it.kind != "agentMessage" && it.kind != "plan" &&
-                it.kind != "fileChange" && it.kind != "imageView" && it.questions.isEmpty()
+                it.kind != "fileChange" && it.kind != "imageGeneration" && it.questions.isEmpty()
         }
         val stepKeys = steps.mapTo(HashSet()) { it.identityKey }
-        val lastStepIndex = items.indexOfLast { it.identityKey in stepKeys }
+        val firstStepIndex = items.indexOfFirst { it.identityKey in stepKeys }
         val assistantIndexed = items.mapIndexedNotNull { itemIndex, item ->
             if (item.kind in setOf("agentMessage", "plan") && item.questions.isEmpty()) itemIndex to item else null
         }
         val lastAssistantItem = assistantIndexed.lastOrNull()?.second
         fun emitAssistant(item: TimelineItem) {
-            val showSync = item === lastAssistantItem
+            val showSync = item === lastAssistantItem && steps.isEmpty() && activeTurn != turnId
             val blocks = markdownBlocks[item.identityKey]
             if (blocks.isNullOrEmpty()) add(ConversationRow.AssistantFallback(item, showSync))
             else blocks.forEachIndexed { index, (source, preparsed) ->
@@ -133,11 +133,11 @@ private fun buildConversationRowsFromPreparsed(
                     isLastBlock = index == blocks.lastIndex, preparsed = preparsed))
             }
         }
-        if (lastStepIndex >= 0) {
-            assistantIndexed.filter { (idx, _) -> idx < lastStepIndex }.forEach { (_, item) -> emitAssistant(item) }
+        if (firstStepIndex >= 0) {
+            assistantIndexed.filter { (idx, _) -> idx < firstStepIndex }.forEach { (_, item) -> emitAssistant(item) }
             add(ConversationRow.Execution(turnId, steps, activeTurn == turnId,
                 items.count { it.kind == "fileChange" }, items.count { it.kind == "imageView" }))
-            assistantIndexed.filter { (idx, _) -> idx > lastStepIndex }.forEach { (_, item) -> emitAssistant(item) }
+            assistantIndexed.filter { (idx, _) -> idx > firstStepIndex }.forEach { (_, item) -> emitAssistant(item) }
         } else {
             assistantIndexed.forEach { (_, item) -> emitAssistant(item) }
             if (activeTurn == turnId) {
@@ -145,7 +145,7 @@ private fun buildConversationRowsFromPreparsed(
                     items.count { it.kind == "fileChange" }, items.count { it.kind == "imageView" }))
             }
         }
-        items.filter { it.kind == "imageView" }.forEach { add(ConversationRow.Image(it)) }
+        items.filter { it.kind == "imageGeneration" }.forEach { add(ConversationRow.Image(it)) }
         val files = items.filter { it.kind == "fileChange" }
         if (files.isNotEmpty()) add(ConversationRow.Files(turnId, files))
 

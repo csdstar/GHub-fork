@@ -270,14 +270,39 @@ private fun formatStorageBytes(bytes: Long): String {
 }
 
 @Composable fun HostsScreen(profiles: List<HostProfile>, workspaces: Map<String, HostWorkspace>, onBack: () -> Unit,
-    onOpen: (HostProfile) -> Unit, onAdd: () -> Unit, snackbar: SnackbarHostState? = null) {
-    ManagementPage(tr(R.string.ui_servers), onBack, snackbar = snackbar, bottom = {
+    onOpen: (HostProfile) -> Unit, onAdd: () -> Unit, onExport: () -> Unit, onFullExport: () -> Unit, onImport: () -> Unit,
+    snackbar: SnackbarHostState? = null, onConfig: () -> Unit = {}) {
+    var showBackupActions by rememberSaveable { mutableStateOf(false) }
+    ManagementPage(tr(R.string.ui_servers), onBack, snackbar = snackbar, actions = {
+        Box {
+            IconButton(onClick = { showBackupActions = true }) {
+                Icon(WorkbenchIcons.MoreVert, tr(R.string.ui_server_backup_actions))
+            }
+            DropdownMenu(expanded = showBackupActions, onDismissRequest = { showBackupActions = false }) {
+                DropdownMenuItem(text = { Text(tr(R.string.ssh_config_import)) },
+                    onClick = { showBackupActions = false; onConfig() })
+                DropdownMenuItem(text = { Text(tr(R.string.ui_export_server_backup)) }, enabled = profiles.isNotEmpty(),
+                    onClick = { showBackupActions = false; onExport() })
+                DropdownMenuItem(text = { Text(tr(R.string.backup_full)) }, enabled = profiles.isNotEmpty(),
+                    onClick = { showBackupActions = false; onFullExport() })
+                DropdownMenuItem(text = { Text(tr(R.string.ui_import_server_backup)) },
+                    onClick = { showBackupActions = false; onImport() })
+            }
+        }
+    }, bottom = {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp), horizontalArrangement = Arrangement.End) {
             Button(onClick = onAdd, modifier = Modifier.heightIn(min = 48.dp)) { Icon(WorkbenchIcons.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(tr(R.string.ui_add_server)) }
         }
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(vertical = 12.dp)) {
-            if (profiles.isEmpty()) item { Text(tr(R.string.ui_add_an_ssh_connection_to_access_projects), Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (profiles.isEmpty()) item {
+                Column(Modifier.padding(24.dp)) {
+                    Text(tr(R.string.ui_add_an_ssh_connection_to_access_projects), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = onConfig) { Text(tr(R.string.ssh_config_import)) }
+                    TextButton(onClick = onImport) { Text(tr(R.string.ui_import_server_backup)) }
+                }
+            }
             items(profiles, key = { it.id }) { profile ->
                 val connection = workspaces[profile.id]?.connection ?: ConnectionStatus.OFFLINE
                 WorkbenchSurface(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), onClick = { onOpen(profile) }) {

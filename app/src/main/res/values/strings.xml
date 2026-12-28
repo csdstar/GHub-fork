@@ -221,6 +221,14 @@
     <string name="ui_connection" formatted="false">Connection</string>
     <string name="ui_connection_overview" formatted="false">Connection overview</string>
     <string name="ui_servers" formatted="false">Servers</string>
+    <string name="ui_server_backup_actions">SSH backup options</string>
+    <string name="ui_export_server_backup">Export settings only (JSON)</string>
+    <string name="ui_import_server_backup">Restore SSH backup</string>
+    <string name="ui_server_backup_exported">SSH backup saved without passwords, private keys or passphrases.</string>
+    <string name="ui_server_backup_export_failed">Could not save the SSH backup.</string>
+    <string name="ui_server_backup_no_new_connections">The backup contains no new SSH connections.</string>
+    <string name="ui_server_backup_imported">SSH connections restored (%1$d). Add any required credentials before connecting.</string>
+    <string name="ui_server_backup_import_failed">Could not restore the SSH backup. Choose a valid GHub SSH backup file.</string>
     <string name="ui_servers_189">%1$s servers</string>
     <string name="ui_ssh_connections_keys_and_jump_hosts" formatted="false">SSH connections, keys, and jump hosts</string>
     <string name="ui_keep_connected_in_background" formatted="false">Keep alive</string>
@@ -645,4 +653,59 @@
     <string name="ui_unsupported_text_encoding_error">Only UTF-8 text is supported. Download the file to open it with its encoding.</string>
     <string name="ui_text_exceeds_save_limit_error">Text exceeds 1 MiB.</string>
     <string name="ui_preview_too_large_error">File exceeds the preview size limit. Download it to your device to open.</string>
+    <string name="session_read_only">Read only · Another Codex instance is writing</string>
+    <string name="session_write">Read and write</string>
+    <string name="session_retry_write">Retry write access</string>
+    <string name="session_snapshot">Refreshing saved messages. Live progress and approvals may be missing.</string>
+    <string name="session_snapshot_uncertain">Progress unconfirmed. The other client may still be running.</string>
+    <string name="session_snapshot_failed">Refresh failed. Showing cached messages. Check the connection or retry.</string>
+    <string name="session_network">SSH or network interrupted. Check connectivity and reconnect.</string>
+    <string name="session_server">Codex App Server unavailable. Check the remote path, daemon and socket.</string>
+    <string name="session_protocol">Check CLI and App Server versions and supported protocol options.</string>
+    <string name="session_unknown">Could not restore this session. Check the details and retry. Your local draft is preserved.</string>
+    <string name="session_error_details">Technical details</string>
+    <string name="chat_execution_details">Execution details</string>
+    <string name="chat_viewed_images">Images viewed · %1$d</string>
+    <string name="chat_command_count">Commands · %1$d</string>
+    <string name="chat_other_count">Other events · %1$d</string>
+    <string name="chat_prev">Previous</string>
+    <string name="chat_next">Next</string>
+    <string name="chat_generated_image">Generated image</string>
+    <string name="chat_select_reply">Select Markdown source</string>
+    <string name="chat_copy_selection">Copy</string>
+    <string name="chat_select_hint">Press and hold, then drag to the edge to scroll.</string>
+    <string name="chat_select_all">Select all</string>
+    <string name="backup_full">Encrypted full backup</string>
+    <string name="backup_password">Backup password</string>
+    <string name="backup_repeat">Repeat password</string>
+    <string name="backup_secret_hint">Includes stored passwords, private keys and passphrases. Use a separate password of 10 or more characters. It cannot be recovered.</string>
+    <string name="backup_encrypted_hint">Enter the independent backup password to restore settings and saved credentials.</string>
+    <string name="backup_plain_hint">Settings only. Check the source and remote executable before connecting.</string>
+    <string name="backup_overwrite">Overwrite matching connections</string>
+    <string name="backup_overwrite_hint">Updates offline connections with the same name, endpoint, user, authentication and jump route. Included credentials replace existing ones. Missing credentials are kept.</string>
+    <string name="backup_merge_hint">Merge and skip identical settings. Choose overwrite to restore credentials for existing connections.</string>
+    <string name="backup_full_saved">Saved encrypted backup. Keep the password separately.</string>
+    <string name="backup_busy">A backup or restore is in progress.</string>
+    <string name="backup_bad_password">Incorrect password or damaged backup. No changes made.</string>
+    <string name="backup_disconnect">Disconnect matching servers before overwriting, or merge instead.</string>
+    <string name="backup_import_plain">Added %1$d, updated %2$d, skipped %3$d. Supply missing credentials before connecting.</string>
+    <string name="backup_import_full">Added %1$d, updated %2$d, skipped %3$d. Restored available credentials.</string>
+    <string name="ssh_handshake_reset">The SSH connection was reset before host verification. Check the network, port, VPN or forwarding service, then retry.</string>
+    <string name="ssh_transport_failure">SSH transport failed. Check the network, port and jump hosts, then retry.</string>
+    <string name="ssh_config_import">Import SSH config</string>
+    <string name="ssh_config_review">Review connections</string>
+    <string name="ssh_config_choose">Selected %1$d of %2$d. Review the addresses and jump hosts before continuing.</string>
+    <string name="ssh_config_partial">Skipped %1$d entries. Only common connection settings and the first identity file are supported. Includes, commands and agent forwarding are not run.</string>
+    <string name="ssh_config_clear">Clear selection</string>
+    <string name="ssh_config_user">Username for hosts missing User</string>
+    <string name="ssh_config_confirm">Add up to %1$d connections. Matching connections will be skipped. Check authentication before connecting.</string>
+    <string name="ssh_config_key_hint">Choose the folder containing your keys to match filenames for selected hosts and jump hosts, or pick files individually. Enable hidden files if needed. GHub encrypts saved keys after you confirm.</string>
+    <string name="ssh_config_unlink">Remove selection</string>
+    <string name="ssh_config_save">Import</string>
+    <string name="ssh_config_next">Continue</string>
+    <string name="ssh_config_result">Added %1$d, skipped %2$d. Missing private keys on %3$d endpoints.</string>
+    <string name="ssh_config_failed">Cannot import. Select a UTF-8 SSH config with named Host entries (up to 512 KiB).</string>
+    <string name="ssh_link_folder">Link keys from a folder</string>
+    <string name="ssh_link_result">Linked %1$d of %2$d requested paths. Check the list below and pick any missing keys individually.</string>
+    <string name="ssh_link_failed">Could not read the folder. Choose another folder or select keys individually.</string>
 </resources>

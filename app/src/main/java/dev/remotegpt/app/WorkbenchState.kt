@@ -29,7 +29,10 @@ data class TerminalPreferences(val fontSize: Float = 14f, val extraKeys: Boolean
 fun projectPath(path: String) = path.trimEnd('/').ifEmpty { if (path.startsWith('/')) "/" else "" }
 fun projectName(path: String) = projectPath(path).substringAfterLast('/').ifBlank { if (path == "/") tr(R.string.ui_root_directory) else tr(R.string.ui_ungrouped) }
 data class ProjectFiles(val path: String, val entries: List<RemoteFile> = emptyList())
-data class ThreadProblem(val detail: String, val unavailable: Boolean = false)
+data class ThreadProblem(
+    val detail: String, val unavailable: Boolean = false, val readOnly: Boolean = false,
+    val diagnostic: String = "", val syncFailed: Boolean = false,
+)
 data class HostWorkspace(
     val connection: ConnectionStatus = ConnectionStatus.OFFLINE, val error: String? = null,
     val reconnectAttempt: Int = 0,

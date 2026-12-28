@@ -218,6 +218,14 @@
     <string name="ui_connection" formatted="false">连接</string>
     <string name="ui_connection_overview" formatted="false">连接概览</string>
     <string name="ui_servers" formatted="false">服务器</string>
+    <string name="ui_server_backup_actions">SSH 备份选项</string>
+    <string name="ui_export_server_backup">普通备份（不含凭据）</string>
+    <string name="ui_import_server_backup">恢复 SSH 备份</string>
+    <string name="ui_server_backup_exported">已保存 SSH 备份，未包含密码、私钥或私钥口令。</string>
+    <string name="ui_server_backup_export_failed">无法保存 SSH 备份。</string>
+    <string name="ui_server_backup_no_new_connections">备份中没有新的 SSH 连接。</string>
+    <string name="ui_server_backup_imported">已恢复 %1$d 个 SSH 连接。连接前请补充所需的凭据。</string>
+    <string name="ui_server_backup_import_failed">无法恢复 SSH 备份。请选择有效的 GHub SSH 备份文件。</string>
     <string name="ui_servers_189">%1$s 台</string>
     <string name="ui_ssh_connections_keys_and_jump_hosts" formatted="false">SSH 连接、密钥与跳板机</string>
     <string name="ui_keep_connected_in_background" formatted="false">后台常驻</string>
@@ -636,4 +644,59 @@
     <string name="ui_unsupported_text_encoding_error">仅支持 UTF-8 文本，请下载后使用对应编码打开。</string>
     <string name="ui_text_exceeds_save_limit_error">文本超过 1 MiB。</string>
     <string name="ui_preview_too_large_error">文件超过预览大小限制，请下载到手机后打开。</string>
+    <string name="session_read_only">只读 · 其他 Codex 实例持有写入权限</string>
+    <string name="session_write">可读写</string>
+    <string name="session_retry_write">重试读写</string>
+    <string name="session_snapshot">正在同步已保存的消息，实时进度和审批可能有延迟或缺失。</string>
+    <string name="session_snapshot_uncertain">进度待确认，另一端可能仍在运行。正在同步已保存的消息。</string>
+    <string name="session_snapshot_failed">刷新失败，当前显示缓存。请检查连接或重试。</string>
+    <string name="session_network">SSH 或网络连接中断，请检查网络、SSH 地址及认证后重新连接。</string>
+    <string name="session_server">Codex App Server 不可用，请检查远端 Codex 路径、后台服务与套接字。</string>
+    <string name="session_protocol">协议或版本不兼容，请检查 CLI 与 App Server 版本及支持的参数。</string>
+    <string name="session_unknown">无法恢复此会话，请查看详情后重试。已保留本地草稿。</string>
+    <string name="session_error_details">错误详情</string>
+    <string name="chat_execution_details">执行过程</string>
+    <string name="chat_viewed_images">查看了 %1$d 张图片</string>
+    <string name="chat_command_count">执行了 %1$d 条命令</string>
+    <string name="chat_other_count">其他事件 %1$d 条</string>
+    <string name="chat_prev">上一页</string>
+    <string name="chat_next">下一页</string>
+    <string name="chat_generated_image">生成的图片</string>
+    <string name="chat_select_reply">选择原文</string>
+    <string name="chat_copy_selection">复制选区</string>
+    <string name="chat_select_hint">长按选择文字，拖到边缘可继续滚动。</string>
+    <string name="chat_select_all">全选</string>
+    <string name="backup_full">加密完整备份</string>
+    <string name="backup_password">备份密码</string>
+    <string name="backup_repeat">确认备份密码</string>
+    <string name="backup_secret_hint">包含已保存的密码、私钥和私钥口令。请设置至少 10 个字符的独立备份密码，遗失后无法找回。</string>
+    <string name="backup_encrypted_hint">输入独立的备份密码，恢复连接及已保存的凭据。</string>
+    <string name="backup_plain_hint">普通备份只含连接配置。请确认文件来源可信，连接前核对远端程序路径。</string>
+    <string name="backup_overwrite">覆盖匹配的连接</string>
+    <string name="backup_overwrite_hint">仅更新名称、主机、端口、用户、认证方式和跳板路径都相同的离线连接。已有凭据仅在备份提供对应凭据时替换。</string>
+    <string name="backup_merge_hint">默认合并，跳过配置完全相同的连接。如需为已有连接恢复凭据，请勾选覆盖。</string>
+    <string name="backup_full_saved">加密完整备份已保存，请分开保管备份密码。</string>
+    <string name="backup_busy">正在备份或恢复，请稍后重试。</string>
+    <string name="backup_bad_password">备份密码错误或文件损坏，未修改现有连接。</string>
+    <string name="backup_disconnect">请先断开要覆盖的服务器，或取消勾选覆盖后合并。</string>
+    <string name="backup_import_plain">新增 %1$d 个，更新 %2$d 个，跳过 %3$d 个。连接前请补齐凭据。</string>
+    <string name="backup_import_full">新增 %1$d 个，更新 %2$d 个，跳过 %3$d 个。已恢复备份中可用的凭据。</string>
+    <string name="ssh_handshake_reset">SSH 握手时连接被重置，尚未验证主机指纹和登录凭据。请检查网络、端口、VPN 或转发服务后重试。</string>
+    <string name="ssh_transport_failure">SSH 传输失败，请检查网络、端口和跳板机后重试。</string>
+    <string name="ssh_config_import">导入 SSH config</string>
+    <string name="ssh_config_review">确认连接与私钥</string>
+    <string name="ssh_config_choose">已选 %1$d / %2$d。请核对主机地址和跳板路径。</string>
+    <string name="ssh_config_partial">已跳过 %1$d 项。仅提取常用连接参数与首个私钥路径。不执行 Include、命令或代理转发。</string>
+    <string name="ssh_config_clear">取消全选</string>
+    <string name="ssh_config_user">缺少 User 时使用的用户名</string>
+    <string name="ssh_config_confirm">将新增最多 %1$d 个连接，跳过已存在的配置。连接前请核对认证方式。</string>
+    <string name="ssh_config_key_hint">选择私钥所在文件夹，按文件名匹配所选主机和跳板机的私钥。必要时开启「显示隐藏文件」。也可逐个选择。确认导入后，GHub 会加密保存私钥副本。</string>
+    <string name="ssh_config_unlink">取消关联</string>
+    <string name="ssh_config_save">确认导入</string>
+    <string name="ssh_config_next">下一步</string>
+    <string name="ssh_config_result">已新增 %1$d 个，跳过 %2$d 个。还有 %3$d 处需补充私钥。</string>
+    <string name="ssh_config_failed">导入失败，请选择含具体 Host 别名的 UTF-8 SSH config 文件（不超过 512 KiB）。</string>
+    <string name="ssh_link_folder">从文件夹关联私钥</string>
+    <string name="ssh_link_result">本次已关联 %1$d / %2$d 个路径。请在下方核对，未匹配的私钥可单独选择。</string>
+    <string name="ssh_link_failed">无法读取文件夹，请重新选择或逐个选择私钥。</string>
 </resources>
