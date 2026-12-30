@@ -274,6 +274,17 @@
     <string name="ui_direct_connection" formatted="false">Direct connection</string>
     <string name="ui_hops">%1$s hops</string>
     <string name="ui_remote_environment" formatted="false">Remote environment</string>
+    <string name="ui_codex_pro_plan" translatable="false">ChatGPT Pro</string>
+    <string name="ui_codex_usage_limits">Codex main quota</string>
+    <string name="ui_independent_model_limits">Separate model quotas</string>
+    <string name="ui_loading_usage_limits">Loading usage limits…</string>
+    <string name="ui_usage_limits_unavailable">Unavailable</string>
+    <string name="ui_primary_usage_window">Primary window</string>
+    <string name="ui_secondary_usage_window">Secondary window</string>
+    <string name="ui_usage_window_used">%1$s used</string>
+    <string name="ui_usage_window_remaining">%1$s remaining</string>
+    <string name="ui_usage_window_reset">Resets %1$s</string>
+    <string name="ui_usage_window_reset_unavailable">Reset time unavailable</string>
     <string name="ui_available_after_connecting" formatted="false">Available after connecting</string>
     <string name="ui_not_loaded" formatted="false">Not loaded</string>
     <string name="ui_app_server" formatted="false">App Server</string>

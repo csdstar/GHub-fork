@@ -198,7 +198,8 @@ import java.util.UUID
             showHosts = false
             showSettings = false
         },
-        onEditSection = { section -> hostEditorMode = "section"; hostEditor.open(settingsHost, section) }) }
+        onEditSection = { section -> hostEditorMode = "section"; hostEditor.open(settingsHost, section) },
+        onOpenEnvironment = { vm.refreshAccountRateLimits(settingsHost.id) }) }
     else GlassWorkbenchScaffold(
         glassEnabled = (showHome || showConversation) && state.workspace.connection == ConnectionStatus.ONLINE,
         snackbarHost = {

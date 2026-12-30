@@ -47,6 +47,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         val idleReads = Semaphore(2)
         val readingResults = mutableSetOf<String>()
         var ancillary: Job? = null
+        var rateLimitsRead: Job? = null
         var loadedThreads: Set<String> = emptySet()
         val statusVersions = mutableMapOf<String, Long>()
         var goalVersion = 0L
@@ -669,9 +670,11 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         rt.scope.cancel()
         renderPending.remove(host)
         resultMonitors.remove(host)?.cancel()
+        rt.rateLimitsRead?.cancel()
         rt.rpc.invalidate()
         update(host) { it.copy(attentionSyncingThreads = attentionThreads(it), stoppingTurns = emptyMap(),
-            approvals = emptyList(), pendingQuestions = emptyList(), loadingHistory = false, loadingThreads = false) }
+            approvals = emptyList(), pendingQuestions = emptyList(), loadingHistory = false, loadingThreads = false,
+            account = "", accountPlanType = null, accountRateLimits = null, loadingAccountRateLimits = false) }
         // Keep the SSH transport for SFTP/terminal while only the Codex proxy
         // is being rebuilt. Full disconnect closes it below.
         viewModelScope.launch(Dispatchers.IO) { rt.rpc.close() }
@@ -1130,6 +1133,29 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
             if (observe) observeResults(id, rt, if (background) (page.items + ws.threads.filter { ws.results[it.id]?.status == "inProgress" }).distinctBy { it.id } else page.items)
         } finally { if (!background && runtimes[id] === rt) update(id) { it.copy(loadingThreads = false) } }
     }
+
+    fun refreshAccountRateLimits(host: String) {
+        val rt = runtimes[host] ?: return
+        if (ui(host).connection != ConnectionStatus.ONLINE || rt.rateLimitsRead?.isActive == true) return
+        update(host) { it.copy(accountRateLimits = null, loadingAccountRateLimits = true) }
+        rt.rateLimitsRead = viewModelScope.launch {
+            val limits = try {
+                rt.api.accountRateLimits()
+            } catch (e: TimeoutCancellationException) {
+                record("rate_limits_sync_failed", "timeout")
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                record("rate_limits_sync_failed", e.javaClass.simpleName)
+                null
+            }
+            if (runtimes[host] === rt) {
+                update(host) { it.copy(accountRateLimits = limits, loadingAccountRateLimits = false) }
+            }
+        }
+    }
+
     private fun startAncillarySync(host: String, rt: Runtime, reportDaemonVersion: Boolean) {
         rt.ancillary = viewModelScope.launch {
             supervisorScope {
@@ -1149,11 +1175,14 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                         "running=${daemon.string("status") == "running"} version=${CodexCompatibility.versionText(version)} supported=${CodexCompatibility.isSupported(version)}")
                 } }
                 launch { optional("account_sync_failed") {
-                    val account = rt.api.account()
-                    val label = account.obj("account").string("email") ?: account.obj("account").string("type")?.let(::accountTypeLabel)
-                        ?: if (account["requiresOpenaiAuth"]?.jsonPrimitive?.booleanOrNull == false) tr(R.string.ui_custom_model_provider)
+                    val response = rt.api.account()
+                    val account = response.obj("account")
+                    val label = account.string("email") ?: account.string("type")?.let(::accountTypeLabel)
+                        ?: if (response["requiresOpenaiAuth"]?.jsonPrimitive?.booleanOrNull == false) tr(R.string.ui_custom_model_provider)
                         else tr(R.string.ui_run_codex_login_on_the_server_first)
-                    if (runtimes[host] === rt) update(host) { it.copy(account = label) }
+                    val planType = (account["planType"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        ?.trim()?.takeUnless { it.isEmpty() || it == "unknown" }
+                    if (runtimes[host] === rt) update(host) { it.copy(account = label, accountPlanType = planType) }
                 } }
                 launch { optional("modes_sync_failed") {
                     val modes = rt.api.collaborationModes()

@@ -1,17 +1,22 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package dev.remotegpt.app.ui
 
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import dev.remotegpt.app.tr
 import dev.remotegpt.app.R
 
 import androidx.activity.compose.BackHandler
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -26,20 +31,28 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.remotegpt.app.*
 import dev.remotegpt.app.data.StorageUsage
+import dev.remotegpt.client.AccountRateLimits
 import dev.remotegpt.client.HostProfile
+import dev.remotegpt.client.RateLimitWindow
+import java.text.DateFormat
+import java.text.NumberFormat
+import java.util.Date
 import java.util.Locale
 
 @Composable fun ManagementPage(title: String, onBack: () -> Unit, bottom: @Composable () -> Unit = {}, snackbar: SnackbarHostState? = null, actions: @Composable RowScope.() -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
@@ -340,7 +353,7 @@ private fun formatStorageBytes(bytes: Long): String = formatByteSize(bytes)
 @Composable fun HostDetailsScreen(profile: HostProfile, workspace: HostWorkspace, onBack: () -> Unit, onEdit: () -> Unit,
     onConnect: () -> Unit, onDisconnect: () -> Unit, snackbar: SnackbarHostState? = null,
     onOpenProjects: (() -> Unit)? = null,
-    onEditSection: (HostEditorSection) -> Unit = { onEdit() }) {
+    onEditSection: (HostEditorSection) -> Unit = { onEdit() }, onOpenEnvironment: () -> Unit = {}) {
     val connected = workspace.connection == ConnectionStatus.ONLINE
     var showEnvironment by rememberSaveable(profile.id) { mutableStateOf(false) }
     var confirmDisconnect by rememberSaveable(profile.id) { mutableStateOf(false) }
@@ -348,6 +361,9 @@ private fun formatStorageBytes(bytes: Long): String = formatByteSize(bytes)
         if (connected && workspace.terminals.isNotEmpty()) confirmDisconnect = true else onDisconnect()
     }
     LaunchedEffect(connected) { if (!connected) { showEnvironment = false; confirmDisconnect = false } }
+    LaunchedEffect(profile.id, connected, showEnvironment) {
+        if (connected && showEnvironment) onOpenEnvironment()
+    }
     ManagementPage(profile.name, onBack, snackbar = snackbar, actions = {
         HostConnectionButton(workspace, onConnect, requestDisconnect)
     }) { padding ->
@@ -390,12 +406,123 @@ private fun formatStorageBytes(bytes: Long): String = formatByteSize(bytes)
     )
     if (showEnvironment && connected) AlertDialog(onDismissRequest = { showEnvironment = false },
         title = { Text(tr(R.string.ui_remote_environment)) }, text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(workspace.account.ifBlank { tr(R.string.ui_available_after_connecting) })
-                Text(tr(R.string.ui_app_server) + " · " + workspace.serverVersion.ifBlank { tr(R.string.ui_not_loaded) },
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                RemoteAccountDetails(workspace)
+                AccountRateLimitCards(workspace.accountRateLimits, workspace.loadingAccountRateLimits)
             }
         }, confirmButton = { TextButton(onClick = { showEnvironment = false }) { Text(tr(R.string.ui_close)) } })
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun RemoteAccountDetails(workspace: HostWorkspace) {
+    val colors = MaterialTheme.colorScheme
+    val planType = workspace.accountPlanType ?: workspace.accountRateLimits?.planType
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(workspace.account.ifBlank { tr(R.string.ui_available_after_connecting) },
+                Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+            if (planType == "pro" || planType == "prolite" || planType == "promax") {
+                Surface(Modifier.align(Alignment.CenterVertically), shape = CircleShape,
+                    color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+                    Text(tr(R.string.ui_codex_pro_plan), Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        Text(tr(R.string.ui_app_server) + " · " + workspace.serverVersion.ifBlank { tr(R.string.ui_not_loaded) },
+            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+    }
+}
+
+@Composable private fun AccountRateLimitCards(limits: AccountRateLimits?, loading: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(tr(R.string.ui_codex_usage_limits), Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+        if (loading || limits == null || (limits.primary == null && limits.secondary == null)) {
+            RateLimitSurface {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(tr(if (loading) R.string.ui_loading_usage_limits else R.string.ui_usage_limits_unavailable),
+                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        } else {
+            RateLimitWindowCard(limits.primary, tr(R.string.ui_primary_usage_window))
+            RateLimitWindowCard(limits.secondary, tr(R.string.ui_secondary_usage_window))
+        }
+    }
+    if (!loading && limits != null && limits.additionalBuckets.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr(R.string.ui_independent_model_limits), Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+            limits.additionalBuckets.forEach { bucket ->
+                RateLimitSurface {
+                    Text(bucket.name ?: bucket.id, style = MaterialTheme.typography.titleSmall)
+                    bucket.primary?.let { RateLimitWindowDetails(it, tr(R.string.ui_primary_usage_window)) }
+                    bucket.secondary?.let {
+                        if (bucket.primary != null) HorizontalDivider(color = colors.outlineVariant)
+                        RateLimitWindowDetails(it, tr(R.string.ui_secondary_usage_window))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun RateLimitSurface(content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
+
+@Composable private fun RateLimitWindowCard(window: RateLimitWindow?, defaultTitle: String) {
+    RateLimitSurface {
+        if (window == null) {
+            Text(defaultTitle, style = MaterialTheme.typography.titleSmall)
+            Text(tr(R.string.ui_usage_limits_unavailable),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        } else RateLimitWindowDetails(window, defaultTitle)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun RateLimitWindowDetails(window: RateLimitWindow, defaultTitle: String) {
+    val colors = MaterialTheme.colorScheme
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val percent = NumberFormat.getPercentInstance(locale)
+    val duration = window.durationMinutes?.let { minutes ->
+        val measure = when {
+            minutes % 1_440 == 0L -> Measure(minutes / 1_440, MeasureUnit.DAY)
+            minutes % 60 == 0L -> Measure(minutes / 60, MeasureUnit.HOUR)
+            else -> Measure(minutes, MeasureUnit.MINUTE)
+        }
+        MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE).format(measure)
+    }
+    val reset = window.resetsAt?.let {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(it * 1000))
+    }
+    val progress = (window.usedPercent / 100f).coerceIn(0f, 1f)
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(duration ?: defaultTitle, Modifier.align(Alignment.CenterVertically).padding(end = 12.dp),
+            style = MaterialTheme.typography.titleSmall)
+        Text(tr(R.string.ui_usage_window_used, percent.format(window.usedPercent / 100.0)),
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.primary)
+    }
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
+        .background(colors.outline.copy(alpha = .25f)).progressSemantics(progress)) {
+        if (progress > 0f) Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(CircleShape).background(colors.primary))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(tr(R.string.ui_usage_window_remaining, percent.format((100 - window.usedPercent).coerceAtLeast(0) / 100.0)),
+            style = MaterialTheme.typography.labelMedium)
+        Text(reset?.let { tr(R.string.ui_usage_window_reset, it) } ?: tr(R.string.ui_usage_window_reset_unavailable),
+            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 /** One stable control owns both connection state and its next action. */
