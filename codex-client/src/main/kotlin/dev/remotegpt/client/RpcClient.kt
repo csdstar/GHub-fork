@@ -170,7 +170,9 @@ class RpcClient(private val transport: MessageTransport, private val timeoutMs: 
                 val params = msg.obj("params")
                 if (id != null) {
                     val req = ServerRequest(epoch, id, method, params)
-                    approvals[id.toString()] = req
+                    // A dynamic tool call may also reach the client that can run it. Observe it
+                    // without retaining it as a replyable request or taking the server callback.
+                    if (!req.isDynamicToolCall) approvals[id.toString()] = req
                     eventBuffer.offer(RpcEvent.Request(req), text.length)
                 } else {
                     if (method == "serverRequest/resolved") {

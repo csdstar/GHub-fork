@@ -865,19 +865,23 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                 is RpcEvent.Barrier -> event.applied.complete(Unit)
                 is RpcEvent.Disconnected -> { failure = event.reason; break }
                 is RpcEvent.Request -> {
-                    if (event.request.supportedApproval) update(host) { ws ->
-                        val previous = ws.approvals.firstOrNull { it.request.key == event.request.key }
-                        ws.copy(approvals = ws.approvals.filterNot { it.request.key == event.request.key } +
-                            (previous?.copy(request = event.request) ?: PendingApproval(event.request)))
+                    val request = event.request
+                    if (request.supportedApproval) update(host) { ws ->
+                        val previous = ws.approvals.firstOrNull { it.request.key == request.key }
+                        ws.copy(approvals = ws.approvals.filterNot { it.request.key == request.key } +
+                            (previous?.copy(request = request) ?: PendingApproval(request)))
                     }
-                    else if (event.request.userQuestions != null) update(host) { ws ->
-                        val previous = ws.pendingQuestions.firstOrNull { it.request.key == event.request.key }
-                        ws.copy(pendingQuestions = ws.pendingQuestions.filterNot { it.request.key == event.request.key } +
-                            (previous?.copy(request = event.request) ?: PendingQuestions(event.request)))
+                    else if (request.userQuestions != null) update(host) { ws ->
+                        val previous = ws.pendingQuestions.firstOrNull { it.request.key == request.key }
+                        ws.copy(pendingQuestions = ws.pendingQuestions.filterNot { it.request.key == request.key } +
+                            (previous?.copy(request = request) ?: PendingQuestions(request)))
+                    }
+                    else if (request.isDynamicToolCall) {
+                        message(tr(R.string.ui_dynamic_tool_unavailable, request.dynamicToolName ?: request.method, tr(R.string.ui_stop_task)))
                     }
                     else {
-                        rt.rpc.rejectUnsupported(event.request)
-                        message(tr(R.string.ui_this_client_cannot_handle_no_permission_was , event.request.method))
+                        rt.rpc.rejectUnsupported(request)
+                        message(tr(R.string.ui_this_client_cannot_handle_no_permission_was, request.method))
                     }
                 }
                 is RpcEvent.Notification -> {

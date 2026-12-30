@@ -40,9 +40,10 @@ proxy 通道使用原始字节流，无 PTY；stderr 单独读取。终端功能
 | 流式状态 | `thread/status/changed`、`turn/*`、`item/*` |
 | 命令与文件审批 | `item/commandExecution/requestApproval`、`item/fileChange/requestApproval` |
 | 用户提问与回答 | `item/tool/requestUserInput`，通过原请求 ID 返回 `answers` |
+| 动态工具接续 | `item/tool/call`，显示工具名称和接续提示，由提供工具的客户端处理 |
 | 审批与提问同步 | `serverRequest/resolved` |
 
-枚举沿用实际 schema，例如 `approvalPolicy: on-request`、`sandbox: workspace-write`。扩展字段可被忽略，未知时间线类型显示占位内容；暂未接入的服务端交互请求返回协议错误，用户可转到 CLI 处理。握手声明 `experimentalApi: true`，以使用计划模式接口；可选能力按连接探测，不支持时保留普通会话功能。
+枚举沿用实际 schema，例如 `approvalPolicy: on-request`、`sandbox: workspace-write`。扩展字段可被忽略，未知时间线类型显示占位内容。除动态工具调用外，暂未接入的服务端交互请求返回协议错误，用户可转到 CLI 处理。握手声明 `experimentalApi: true`，以使用计划模式接口；可选能力按连接探测，不支持时保留普通会话功能。
 
 `turn/steer` 将输入注入当前活动轮次，并使用 `expectedTurnId` 防止把内容发送到已经变化的轮次。支持官方队列的服务端使用 `thread/queue/add`、`list`、`update`、`delete`、`reorder` 和 `start`，并通过 `thread/queue/changed` 通知队列变化。客户端优先使用这些接口；较旧服务端拒绝队列接口时，消息退回本地 Draft FIFO，保持排队、编辑和删除功能可用。服务端队列中的输入在重连和会话恢复时重新同步。
 
@@ -105,6 +106,8 @@ proxy 通道使用原始字节流，无 PTY；stderr 单独读取。终端功能
 [protocol-samples.json](protocol-samples.json) 保存了脱敏消息示例，可与 `ProtocolTest` 和 `scripts/probe.py` 对照阅读。
 
 ### 动态工具调用记录
+
+Codex App Server 可将 `item/tool/call` 发给会话的多个订阅者，并用一个响应完成这次调用。GHub 显示命名空间、工具名和接续提示，将响应留给提供该工具的客户端。提示不显示工具参数。若暂时没有可处理的客户端，可在 GHub 选择「停止任务」结束当前轮次。
 
 `dynamicToolCall` 通过 `item/started`、`item/completed` 与历史轮次中的条目统一解析。界面显示工具命名空间和名称、JSON 参数、执行状态、耗时和返回内容；`success: false` 即使伴随 `status: completed` 也标记为失败。文本结果可查看和复制，图片、音频结果显示可复制的地址，未知内容类型保留为 JSON。结构化详情参与缓存和内存预算；旧版缓存中只有占位提示的记录需要联网刷新会话后恢复详情。
 
