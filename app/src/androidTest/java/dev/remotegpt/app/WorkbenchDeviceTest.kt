@@ -3,8 +3,10 @@ package dev.remotegpt.app
 import android.graphics.Bitmap
 import org.junit.runners.MethodSorters
 import java.io.FileOutputStream
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.remotegpt.client.*
@@ -21,16 +23,12 @@ class WorkbenchDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun emptyWorkspaceOffersHostSetupAndAccessibleEditor() {
-        compose.onNodeWithText(tr(R.string.ui_open_settings)).assertIsDisplayed().performClick()
-        compose.onAllNodesWithText(tr(R.string.ui_servers)).onLast().assertIsDisplayed().performClick()
         compose.onNodeWithText(tr(R.string.ui_add_server)).assertIsDisplayed().performClick()
         compose.onNodeWithText(tr(R.string.ui_connection_name)).assertIsDisplayed()
         compose.onNodeWithText(tr(R.string.ui_host_address)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(tr(R.string.ui_username)).performScrollTo().assertIsDisplayed()
         compose.waitUntil { compose.onAllNodes(hasText(tr(R.string.ui_save_connection)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription(tr(R.string.ui_back_to_servers)).performClick()
-        compose.onNodeWithContentDescription(tr(R.string.ui_back)).performClick()
-        compose.onNodeWithContentDescription(tr(R.string.ui_back)).performClick()
         compose.onNodeWithText(tr(R.string.ui_connect_your_development_machine)).assertIsDisplayed()
     }
 
@@ -71,21 +69,30 @@ class WorkbenchDeviceTest {
             compose.onNodeWithText(tr(R.string.ui_remote_codex)).performScrollTo().performClick()
             compose.onNodeWithContentDescription(tr(R.string.ui_back_to_server_settings)).performClick()
             compose.onNodeWithText(tr(R.string.ui_connection_overview)).assertIsDisplayed()
-            compose.onNodeWithText(tr(R.string.ui_connection_overview)).performClick()
-            compose.onNodeWithText(tr(R.string.ui_connection_name)).performTextReplacement("Renamed secondary")
+            val overview = hasText(tr(R.string.ui_connection_overview)) and hasClickAction()
+            compose.onNode(overview).performClick()
+            // Edit through the text field without starting a system keyboard animation.
+            compose.onNode(hasText(tr(R.string.ui_connection_name)) and hasSetTextAction())
+                .performSemanticsAction(SemanticsActions.SetText) { setText -> assertTrue(setText(AnnotatedString("Renamed secondary"))) }
             compose.waitUntil { compose.onAllNodes(hasText(tr(R.string.ui_save_connection)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(tr(R.string.ui_save_connection)).performClick()
             compose.waitUntil { vm.state.value.profiles.any { it.id == secondary.id && it.name == "Renamed secondary" } }
-            compose.onNodeWithText(tr(R.string.ui_connection_overview)).assertIsDisplayed()
+            // The editor has the same heading as this settings row. Wait for the row.
+            compose.waitUntil(5_000) { compose.onAllNodes(overview).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(overview).assertIsDisplayed()
             assertEquals(primary.id, vm.state.value.activeHost)
             assertEquals("/workspace/primary", vm.state.value.workspace.selectedProject)
 
             // The save snackbar can cover the last row while this test immediately
             // opens the editor again. Clear it before testing the delete action.
             compose.runOnIdle { vm.message(null) }
-            compose.onNodeWithText(tr(R.string.ui_connection_overview)).performClick()
-            compose.onNodeWithText(tr(R.string.ui_delete_server_connection)).performScrollTo().assertIsDisplayed().performClick()
-            compose.onNodeWithText(tr(R.string.ui_delete)).performClick()
+            val savedNotice = tr(R.string.ui_connection_saved)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(savedNotice).fetchSemanticsNodes().isEmpty() }
+            compose.onNode(overview).performClick()
+            compose.onNodeWithText(tr(R.string.ui_delete_server_connection)).performScrollTo().assertIsDisplayed()
+                .assertIsEnabled().performClick()
+            compose.onNodeWithText(tr(R.string.ui_delete_server_connection_160)).assertIsDisplayed()
+            compose.onNodeWithText(tr(R.string.ui_delete)).assertIsDisplayed().performClick()
             compose.waitUntil { vm.state.value.profiles.none { it.id == secondary.id } }
             compose.onNodeWithText(tr(R.string.ui_add_server)).assertIsDisplayed()
             compose.onNodeWithText(primary.name).assertIsDisplayed()

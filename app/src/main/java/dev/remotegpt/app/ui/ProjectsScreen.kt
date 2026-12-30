@@ -91,10 +91,13 @@ import dev.remotegpt.app.*
                 SyncStatusRow(tr(R.string.ui_syncing_projects_and_sessions))
             }
             if (ws.projects.isEmpty() && !ws.loadingThreads) item(key = "control:empty") {
-                when {
-                    ws.archived -> EmptyPanel(WorkbenchIcons.Archive, tr(R.string.ui_no_archived_projects), tr(R.string.ui_no_archived_projects_body), tr(R.string.ui_back_to_recent), onExitArchive)
-                    ws.connection == ConnectionStatus.ONLINE -> EmptyPanel(WorkbenchIcons.FolderOpen, tr(R.string.ui_add_your_project), tr(R.string.ui_choose_a_remote_working_directory_to_start), tr(R.string.ui_add_project), onAdd)
-                    else -> EmptyPanel(WorkbenchIcons.Lan, tr(R.string.ui_offline_files_title), tr(R.string.ui_offline_projects_body))
+                // Lazy items have no maximum height, but EmptyPanel scrolls for large text.
+                Box(Modifier.fillParentMaxHeight()) {
+                    when {
+                        ws.archived -> EmptyPanel(WorkbenchIcons.Archive, tr(R.string.ui_no_archived_projects), tr(R.string.ui_no_archived_projects_body), tr(R.string.ui_back_to_recent), onExitArchive)
+                        ws.connection == ConnectionStatus.ONLINE -> EmptyPanel(WorkbenchIcons.FolderOpen, tr(R.string.ui_add_your_project), tr(R.string.ui_choose_a_remote_working_directory_to_start), tr(R.string.ui_add_project), onAdd)
+                        else -> EmptyPanel(WorkbenchIcons.Lan, tr(R.string.ui_offline_files_title), tr(R.string.ui_offline_projects_body))
+                    }
                 }
             }
             val projectEntries = ws.projects.map { project ->

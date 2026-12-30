@@ -5,7 +5,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.*
 
 /** Bounded staging off the socket reader. Responses never wait for the UI consumer. */
-internal class OrderedRpcEvents(private val overflow: () -> Unit) {
+internal class OrderedRpcEvents(
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val overflow: () -> Unit,
+) {
     val output = Channel<RpcEvent>(1)
     private data class Entry(val event: RpcEvent, val size: Int)
     private val lock = Any()
@@ -19,7 +22,7 @@ internal class OrderedRpcEvents(private val overflow: () -> Unit) {
     private fun ensureStartedLocked() {
         if (started || ended) return
         started = true
-        val consumerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val consumerScope = CoroutineScope(SupervisorJob() + dispatcher)
         scope = consumerScope
         consumerScope.launch {
             for (ignored in wake) {

@@ -1,6 +1,7 @@
 package dev.remotegpt.client
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import java.io.ByteArrayInputStream
@@ -56,20 +57,26 @@ class ClientHardeningTest {
         rpc.close()
     }
 
-    @Test fun `ordered events allows a single oversized event when queue is empty and overflows on backlog`() = runBlocking {
+    @Test fun `ordered events allows a single oversized event when queue is empty and overflows on backlog`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
         var overflowCount = 0
-        val buffer = OrderedRpcEvents { overflowCount++ }
+        val buffer = OrderedRpcEvents(dispatcher) { overflowCount++ }
         val hugeEvent = RpcEvent.Notification("item/completed", buildJsonObject { put("threadId", "t") })
         buffer.offer(hugeEvent, 3_000_000)
         assertEquals(0, overflowCount)
-        assertEquals(hugeEvent, withTimeout(2_000) { buffer.output.receive() })
+        testScheduler.runCurrent()
+        assertEquals(hugeEvent, buffer.output.tryReceive().getOrThrow())
 
-        // Now enqueue multiple items without consuming so the backlog exceeds 2 MiB.
-        var overflowed = false
-        val slowBuffer = OrderedRpcEvents { overflowed = true }
-        slowBuffer.offer(RpcEvent.Notification("item/started", buildJsonObject { put("threadId", "t") }), 1_500_000)
+        // Keep both offers ahead of the worker so their combined size exceeds 2 MiB.
+        val slowBuffer = OrderedRpcEvents(dispatcher) { overflowCount++ }
+        val queued = RpcEvent.Notification("item/started", buildJsonObject { put("threadId", "t") })
+        slowBuffer.offer(queued, 1_500_000)
+        assertEquals(0, overflowCount)
         slowBuffer.offer(RpcEvent.Notification("item/completed", buildJsonObject { put("threadId", "t") }), 1_500_000)
-        assertTrue(overflowed)
+        assertEquals(1, overflowCount)
+        testScheduler.runCurrent()
+        assertEquals(queued, slowBuffer.output.tryReceive().getOrThrow())
+        assertTrue(slowBuffer.output.tryReceive().isFailure)
         buffer.close(null)
         slowBuffer.close(null)
     }

@@ -32,6 +32,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y openssh-server
           sudo mkdir -p /run/sshd
+      - name: Install Codex CLI for the isolated SSH fixture
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ghub-codex-fixture" --no-audit --no-fund @openai/codex@0.180.0
+          "$RUNNER_TEMP/ghub-codex-fixture/node_modules/.bin/codex" --version
+          echo "$RUNNER_TEMP/ghub-codex-fixture/node_modules/.bin" >> "$GITHUB_PATH"
       - run: ./gradlew :codex-client:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Run isolated SSH/SFTP/PTY JVM integration tests
         run: python3 scripts/ssh_fixture.py --jvm
