@@ -9,6 +9,7 @@ import dev.remotegpt.app.ProjectProfile
 import dev.remotegpt.app.ResultReceipt
 import dev.remotegpt.app.TerminalPreferences
 import dev.remotegpt.client.HostProfile
+import dev.remotegpt.client.ThreadSummary
 import dev.remotegpt.client.hopRoutePrefix
 import dev.remotegpt.client.wireJson
 import kotlinx.serialization.encodeToString
@@ -51,6 +52,16 @@ class Settings(private val context: Context) {
     suspend fun projects(host: String): List<ProjectProfile> = context.settingsStore.data.first()[stringPreferencesKey("projects:${host}")]
         ?.let { runCatching { wireJson.decodeFromString<List<ProjectProfile>>(it) }.getOrNull() }.orEmpty()
     suspend fun projects(host: String, projects: List<ProjectProfile>) { context.settingsStore.edit { it[stringPreferencesKey("projects:${host}")] = wireJson.encodeToString(projects) } }
+    private fun forkProjectsKey(host: String) = stringPreferencesKey("fork_projects:$host")
+    suspend fun forkProjects(host: String): List<ThreadSummary> = context.settingsStore.data.first()[forkProjectsKey(host)]
+        ?.let { runCatching { wireJson.decodeFromString<List<ThreadSummary>>(it) }.getOrNull() }.orEmpty()
+    suspend fun forkProjects(host: String, summaries: List<ThreadSummary>) { context.settingsStore.edit {
+        val key = forkProjectsKey(host)
+        if (summaries.isEmpty()) it.remove(key) else it[key] = wireJson.encodeToString(summaries)
+    } }
+    suspend fun clearForkProjects() { context.settingsStore.edit { prefs ->
+        prefs.asMap().keys.filter { it.name.startsWith("fork_projects:") }.forEach { prefs.remove(it) }
+    } }
     suspend fun hiddenProjects(host: String): Set<String> =
         context.settingsStore.data.first()[stringSetPreferencesKey("hidden_projects:${host}")] ?: emptySet()
     suspend fun projectVisibility(host: String, path: String, hidden: Boolean) { context.settingsStore.edit {
@@ -101,6 +112,7 @@ class Settings(private val context: Context) {
             prefs.remove(stringPreferencesKey("results:${host}"))
             prefs.remove(stringPreferencesKey("thread:${host}"))
             prefs.remove(stringPreferencesKey("projects:${host}"))
+            prefs.remove(forkProjectsKey(host))
             prefs.remove(stringPreferencesKey("hidden_projects:${host}"))
             prefs.remove(stringPreferencesKey("project:${host}"))
             if (prefs[stringPreferencesKey("active_host")] == host) {

@@ -40,6 +40,7 @@ data class ThreadSummary(
     val awaitingFirstMessage: Boolean = false,
     val model: String? = null, val reasoningEffort: String? = null,
     val approvalPolicy: String? = null, val sandboxPolicy: String? = null,
+    val forkedFromId: String? = null,
 )
 
 data class ModelOption(val id: String, val name: String, val efforts: List<String>,
@@ -76,6 +77,8 @@ fun threadSummary(raw: JsonObject, archived: Boolean = false): ThreadSummary = T
     updatedAt = (raw["updatedAt"] as? JsonPrimitive)?.longOrNull ?: 0, archived = archived,
     model = raw.string("model"), reasoningEffort = raw.string("reasoningEffort"),
     approvalPolicy = parseApprovalPolicy(raw), sandboxPolicy = parseSandboxPolicy(raw),
+    forkedFromId = (raw["forkedFromId"] as? JsonPrimitive)?.takeIf { it.isString }
+        ?.contentOrNull?.takeIf { it.isNotBlank() && it != raw.string("id") },
 )
 
 @Serializable

@@ -57,6 +57,8 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         var loadedAt = 0L
         var overviewReading = false
         var loadedReading = false
+        val forkParentLookups = ForkParentLookups()
+        var forkParentLookup: Job? = null
         /** Null until the first queue probe; false means this older server lacks the API. */
         var queueSupported: Boolean? = null
     }
@@ -169,8 +171,10 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                     val summaries = dao.threads(profile.id).mapNotNull { runCatching { wireJson.decodeFromString<ThreadSummary>(it.json) }.getOrNull() }.distinctBy { it.id }
                     val receipts = resultStore.loadHost(profile.id)
                     val hidden = app.settings.hiddenProjects(profile.id)
+                    val projectThreads = app.settings.forkProjects(profile.id).associateBy { it.id }.withThreadSummaries(summaries)
+                    val grouping = ThreadProjects(projectThreads, emptyList())
                     val last = app.settings.lastThread(profile.id)?.takeUnless { id ->
-                        summaries.firstOrNull { it.id == id }?.cwd?.let(::projectPath) in hidden
+                        projectThreads[id]?.let { grouping.isHidden(it, hidden) } == true
                     }
                     val selected = summaries.firstOrNull { it.id == last }
                     val projects = (app.settings.projects(profile.id) + summaries.filterNot { it.archived }.map { ProjectProfile(projectPath(it.cwd)) }
@@ -178,7 +182,8 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                         .distinctBy { it.path }.filterNot { it.path in hidden }
                     val project = (app.settings.lastProject(profile.id) ?: selected?.cwd?.let(::projectPath))?.takeUnless { it in hidden }
                     update(profile.id) { it.copy(results = receipts, threads = summaries.filterNot { t -> t.archived }, selectedThread = last, selectedSummary = selected,
-                        projects = projects, hiddenProjects = hidden, selectedProject = project, filePath = project.orEmpty()) }
+                        projects = projects, hiddenProjects = hidden, projectThreads = projectThreads,
+                        selectedProject = project, filePath = project.orEmpty()) }
                     editorDrafts.read(profile.id)?.let { draft -> update(profile.id) {
                         it.copy(editor = TextFile(draft.path, draft.original, draft.sha256), editorText = draft.text)
                     } }
@@ -262,13 +267,53 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         if (tab == WorkspaceTab.FILES && state.value.workspace.files.isEmpty()) listFiles()
     }
 
-    private fun rememberProjects(host: String, paths: List<String>) {
-        val previous = ui(host).projects
-        val projects = (previous + paths.map { ProjectProfile(projectPath(it)) }).distinctBy { it.path }
-            .filterNot { it.path in ui(host).hiddenProjects }
-        if (previous == projects) return
-        update(host) { it.copy(projects = projects) }
-        launchStorage { app.settings.projects(host, projects) }
+    private fun rememberProjects(host: String, summaries: List<ThreadSummary>, paths: List<String> = summaries.map { it.cwd }) {
+        val previous = ui(host)
+        val projects = (previous.projects + paths.map { ProjectProfile(projectPath(it)) }).distinctBy { it.path }
+            .filterNot { it.path in previous.hiddenProjects }
+        val projectThreads = previous.projectThreads.withThreadSummaries(summaries)
+        update(host) { it.copy(projects = projects, projectThreads = projectThreads) }
+        if (previous.projects != projects) launchStorage { app.settings.projects(host, ui(host).projects) }
+        persistForkProjects(host, previous.projectThreads)
+        runtimes[host]?.let { resolveForkParents(host, it) }
+    }
+
+    private fun persistForkProjects(host: String, previous: Map<String, ThreadSummary>) {
+        val current = ui(host).projectThreads
+        if (current == previous || current.forkProjectMetadata() == previous.forkProjectMetadata()) return
+        launchStorage {
+            cacheWrites.withLock {
+                // The paged thread cache can evict sources independently of the
+                // visible forks that need them after an offline restart.
+                state.value.workspaces[host]?.let { app.settings.forkProjects(host, it.projectThreads.forkProjectMetadata()) }
+            }
+        }
+    }
+
+    private fun resolveForkParents(host: String, rt: Runtime) {
+        if (rt.forkParentLookup?.isActive == true) return
+        // The source thread can be on a different page or archived. Read its
+        // metadata without resuming it or adding it to the current session list.
+        rt.forkParentLookup = rt.scope.launch {
+            repeat(8) {
+                if (runtimes[host] !== rt) return@launch
+                val parentId = rt.forkParentLookups.next(ui(host).projectThreads, SystemClock.elapsedRealtime()) ?: return@launch
+                val parent = try {
+                    withTimeoutOrNull(3_000) { threadSummary(rt.api.read(parentId).obj("thread")) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (runtimes[host] !== rt) return@launch
+                val previous = ui(host).projectThreads
+                if (parent != null && parent.id == parentId && parent.cwd.startsWith('/') && parentId !in previous) {
+                    rt.forkParentLookups.resolved(parentId)
+                    update(host) { it.copy(projectThreads = previous + (parentId to parent)) }
+                    persistForkProjects(host, previous)
+                }
+            }
+        }
     }
 
     /** Local labels/visibility only. New projects go through createProject first. */
@@ -333,7 +378,9 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         val host = state.value.activeHost ?: return
         val root = projectPath(path)
         val removed = ui(host).projects.firstOrNull { it.path == root } ?: ProjectProfile(root)
-        if (ui(host).selectedProject == root) {
+        val ws = ui(host)
+        val selectedGroup = ws.selectedSummary?.let(ThreadProjects(ws.projectThreads, ws.threads)::path)
+        if (ws.selectedProject == root || selectedGroup == root) {
             switchProject(host, null)
             mutable.update { it.copy(tab = WorkspaceTab.SESSIONS) }
         }
@@ -921,6 +968,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                             val merged = summary.copy(awaitingFirstMessage = existing?.awaitingFirstMessage == true)
                             ws.copy(threads = listOf(merged) + ws.threads.filterNot { it.id == summary.id })
                         }
+                        rememberProjects(host, listOf(summary))
                     }
                     if (thread != null) {
                         if (event.method == "turn/completed") rt.sessions.dirty(thread)
@@ -1124,7 +1172,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
             val pending = ui(id).threads.filter { it.awaitingFirstMessage }
             val threads = (page.items + pending + if (background || more) ui(id).threads else emptyList()).distinctBy { it.id }
             update(id) { it.copy(threads = threads, nextThreads = if (background && ws.threads.isNotEmpty()) it.nextThreads else page.nextCursor) }
-            rememberProjects(id, page.items.map { it.cwd })
+            rememberProjects(id, page.items)
             if (!background && !more && !ws.archived) {
                 dao.deleteThreads(id)
                 rt.persistedThreads.clear()
@@ -1296,7 +1344,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
             else ws.copy(threads = (page.items + ws.threads).distinctBy { it.id },
                 nextThreads = if (ws.threads.isEmpty()) page.nextCursor else ws.nextThreads)
         }
-        rememberProjects(host, page.items.map { it.cwd })
+        rememberProjects(host, page.items)
         // Never delete the paged cache or overwrite the archive list from a monitor.
         val changedRows = page.items.filter { rt.persistedThreads[it.id] != it }
         if (changedRows.isNotEmpty()) {
@@ -1445,7 +1493,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
             }
             rt.sessions.created(summary.id)
             val createdRoot = projectPath(summary.cwd.ifBlank { root })
-            rememberProjects(host, listOf(createdRoot))
+            rememberProjects(host, listOf(summary), listOf(createdRoot))
             update(host) { ws -> ws.copy(
                 threads = listOf(summary) + ws.threads.filterNot { it.id == summary.id },
                 conversations = if (summary.id in ws.conversations) ws.conversations
@@ -1499,9 +1547,9 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                     update(host) { it.copy(connection = ConnectionStatus.ONLINE, error = null) }
                     monitorResults(host, rt)
                 }
-                val cwd = ui(host).selectedSummary?.takeIf { it.id == thread }?.cwd.orEmpty()
-                if (cwd.isNotBlank() && ui(host).selectedThread == thread) {
-                    rememberProjects(host, listOf(cwd))
+                val selected = ui(host).selectedSummary?.takeIf { it.id == thread && it.cwd.isNotBlank() }
+                if (selected != null && ui(host).selectedThread == thread) {
+                    val cwd = selected.cwd
                     update(host) { it.copy(selectedProject = projectPath(cwd), filePath = it.filePath.ifBlank { cwd }) }
                     launchStorage { app.settings.lastProject(host, projectPath(cwd)) }
                 }
@@ -1563,6 +1611,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                 permissions = syncedPermissions,
             )
         }
+        rememberProjects(host, listOf(summary))
         launchStorage { dao.putThreads(listOf(ThreadRow(host, summary.id, wireJson.encodeToString(summary)))) }
     }
 
@@ -2622,9 +2671,15 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
             memoryBudgets.clear()
             savedConversations.clear()
             runtimes.values.forEach { it.sessions.clearHistory() }
-            mutable.update { all -> all.copy(workspaces = all.workspaces.mapValues { (_, ws) -> ws.copy(conversations = emptyMap(), threads = emptyList(), nextThreads = null) }) }
+            mutable.update { all -> all.copy(workspaces = all.workspaces.mapValues { (_, ws) -> ws.copy(conversations = emptyMap(),
+                threads = emptyList(), projectThreads = emptyMap(), nextThreads = null) }) }
+            runtimes.values.forEach {
+                it.persistedThreads.clear()
+                it.forkParentLookup?.cancel()
+                it.forkParentLookups.clear()
+            }
+            app.settings.clearForkProjects()
             dao.clearConversations(); dao.clearConversationChunks(); dao.clearConversationItems(); dao.clearThreads()
-            runtimes.values.forEach { it.persistedThreads.clear() }
         }
         message(tr(R.string.ui_local_session_cache_cleared_drafts_are_preserved))
         withContext(Dispatchers.Main.immediate) { onComplete() }
