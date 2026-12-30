@@ -26,7 +26,7 @@ class SharedSocketTest {
                 bootstrap = { fail("Setup cannot start a custom socket") })
         }
         for (error in listOf(RpcException(-32600, "initialize rejected"), UnsupportedServer("old version"),
-            ClientStateException(ClientErrorCode.PROXY_CONNECT_FAILED, "WebSocket upgrade failed"))) {
+            SharedSocketAccessDenied(), ClientStateException(ClientErrorCode.PROXY_CONNECT_FAILED, "WebSocket upgrade failed"))) {
             assertSame(error, assertFailsWith<Exception> {
                 connectSharedSocket(customSocket = false, allowBootstrap = true, probe = { throw error },
                     bootstrap = { fail("An unclassified handshake failure does not authorize setup") })
@@ -59,9 +59,21 @@ class SharedSocketTest {
                     throw SharedSocketUnavailable()
                 }, bootstrap = { if (occupied) throw SharedSocketInUse() })
             }
-            if (occupied) assertIs<SharedSocketInUse>(error) else assertIs<SharedSocketUnavailable>(error)
-            assertEquals(2, probes)
+            if (occupied) assertIs<SharedSocketInUse>(error) else assertIs<SharedSocketNotReady>(error)
+            assertEquals(4, probes)
         }
+    }
+
+    @Test fun `listener may become reachable shortly after setup without another bootstrap`() = runTest {
+        var probes = 0
+        var starts = 0
+        val connection = connectSharedSocket(customSocket = false, allowBootstrap = true, probe = {
+            if (++probes < 4) throw SharedSocketUnavailable()
+            "connected"
+        }, bootstrap = { starts++ })
+        assertEquals("connected", connection)
+        assertEquals(1, starts)
+        assertEquals(4, probes)
     }
 
     @Test fun `initialize validates Codex zero x versions including the 0 180 prerelease`() {

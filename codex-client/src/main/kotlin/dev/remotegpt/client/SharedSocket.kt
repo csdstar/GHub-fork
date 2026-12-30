@@ -1,5 +1,7 @@
 package dev.remotegpt.client
 
+import kotlinx.coroutines.delay
+
 /** Probe the configured listener before requesting any service changes. */
 suspend fun <T> connectSharedSocket(
     customSocket: Boolean,
@@ -13,15 +15,21 @@ suspend fun <T> connectSharedSocket(
         if (customSocket) throw missing
         if (!allowBootstrap) throw DaemonNotRunning()
     }
-    try {
+    val occupied = try {
         bootstrap()
-    } catch (occupied: SharedSocketInUse) {
-        // Another client can claim the socket between our first probe and setup.
-        return try {
-            probe()
+        null
+    } catch (e: SharedSocketInUse) {
+        e
+    }
+    // Bootstrap or a competing App Server may still be bringing the listener up.
+    // Only repeat the probe. More service changes always require a new confirmation.
+    for (wait in listOf(0L, 250L, 750L)) {
+        delay(wait)
+        try {
+            return probe()
         } catch (_: SharedSocketUnavailable) {
-            throw occupied
+            // The listener has not arrived yet.
         }
     }
-    return probe()
+    throw occupied ?: SharedSocketNotReady()
 }

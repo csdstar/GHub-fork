@@ -35,21 +35,28 @@ class ProxyClosed(val code: Int, val remote: Boolean, val heartbeat: Boolean) : 
 class HostKeyRejected : Exception("Host key fingerprint was not trusted.")
 class DaemonNotRunning : Exception("Codex App Server daemon is not running.")
 class SharedSocketUnavailable : Exception("The Codex App Server control socket is missing or refused the connection.")
+class SharedSocketAccessDenied : Exception("The SSH user cannot access the Codex App Server control socket.")
+class SharedSocketNotReady : Exception("The Codex App Server control socket did not become reachable after setup.")
 class SharedSocketInUse : Exception("The Codex App Server control socket is already in use.")
 class RemoteCommandFailed : Exception("Remote Codex command exited with an error.")
 class RemoteCommandTimeout : Exception("Remote Codex command timed out.")
 
 internal enum class SharedSocketFailure {
-    UNAVAILABLE, IN_USE;
+    UNAVAILABLE, IN_USE, ACCESS_DENIED;
 
     fun exception(): Exception = when (this) {
         UNAVAILABLE -> SharedSocketUnavailable()
         IN_USE -> SharedSocketInUse()
+        ACCESS_DENIED -> SharedSocketAccessDenied()
     }
 }
 
 /** Drain the SSH stream while retaining only fixed categories and the current bounded line. */
-internal fun drainSocketDiagnostics(input: InputStream, classify: Boolean = true): SharedSocketFailure? {
+internal fun drainSocketDiagnostics(
+    input: InputStream,
+    classify: Boolean = true,
+    onFailure: (SharedSocketFailure) -> Unit = {},
+): SharedSocketFailure? {
     val buffer = ByteArray(4096)
     val line = if (classify) StringBuilder() else null
     var connectingToSocket = false
@@ -57,19 +64,22 @@ internal fun drainSocketDiagnostics(input: InputStream, classify: Boolean = true
 
     fun finishLine() {
         val text = line?.toString()?.trim().orEmpty()
-        when {
-            text.contains("app-server control socket is already in use", ignoreCase = true) ->
-                failure = SharedSocketFailure.IN_USE
-            text.contains("failed to connect to socket", ignoreCase = true) ->
-                connectingToSocket = true
-            connectingToSocket && failure == null &&
-                (text.startsWith("No such file or directory (os error 2)", ignoreCase = true) ||
-                    text.startsWith("Connection refused (os error ", ignoreCase = true) ||
+        val previous = failure
+        if (text.contains("failed to connect to socket", ignoreCase = true)) connectingToSocket = true
+        if (text.contains("app-server control socket is already in use", ignoreCase = true)) {
+            failure = SharedSocketFailure.IN_USE
+        } else if (connectingToSocket && failure == null) {
+            failure = when {
+                text.startsWith("Connection refused (os error ", ignoreCase = true) ||
                     text.endsWith("(os error 2)", ignoreCase = true) ||
                     text.endsWith("(os error 111)", ignoreCase = true) ||
-                    text.endsWith("(os error 61)", ignoreCase = true)) ->
-                failure = SharedSocketFailure.UNAVAILABLE
+                    text.endsWith("(os error 61)", ignoreCase = true) -> SharedSocketFailure.UNAVAILABLE
+                text.endsWith("(os error 13)", ignoreCase = true) ||
+                    text.endsWith("(os error 1)", ignoreCase = true) -> SharedSocketFailure.ACCESS_DENIED
+                else -> null
+            }
         }
+        failure?.takeUnless { it == previous }?.let(onFailure)
         line?.setLength(0)
     }
 
@@ -96,6 +106,8 @@ fun connectionDiagnostic(error: Throwable?): String {
         causes.any { it is UnsupportedServer } -> "incompatible_version"
         causes.any { it is SharedSocketInUse } -> "shared_socket_in_use"
         causes.any { it is SharedSocketUnavailable } -> "shared_socket_unavailable"
+        causes.any { it is SharedSocketAccessDenied } -> "shared_socket_access_denied"
+        causes.any { it is SharedSocketNotReady } -> "shared_socket_not_ready"
         causes.any { it is DaemonNotRunning } -> "daemon_not_running"
         causes.any { it.javaClass.simpleName == "UserAuthException" } -> "ssh_authentication"
         proxy != null -> "websocket_close code=${proxy.code} remote=${proxy.remote} heartbeat=${proxy.heartbeat}"

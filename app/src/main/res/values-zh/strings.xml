@@ -624,6 +624,8 @@
     <string name="ui_daemon_not_running_error">默认共享 Socket 上没有 App Server 正在监听。设置后台服务后即可连接。</string>
     <string name="ui_shared_socket_unavailable">无法连接配置的 App Server Socket。请检查路径并确认对应的 App Server 已启动，然后重试。</string>
     <string name="ui_shared_socket_in_use">已有其他 App Server 占用共享 Socket，GHub 暂时无法连接。请等该服务就绪后重试。</string>
+    <string name="ui_shared_socket_access_denied">SSH 用户无权访问 App Server Socket。请检查路径和权限，然后重试。</string>
+    <string name="ui_shared_socket_not_ready">设置命令已结束，但默认共享 Socket 仍不可达。请确认 App Server 已启动，然后重试。</string>
     <string name="ui_remote_command_failed_error">远端命令失败，请检查 Codex 可执行文件路径和服务状态。</string>
     <string name="ui_remote_command_timeout_error">远端命令超时，正在重新检查连接。</string>
     <string name="ui_proxy_connect_failed_error">无法连接官方 App Server proxy，请检查服务状态和版本。</string>

@@ -6,7 +6,7 @@ GHub 通过 SSH 使用 Codex 的 `app-server proxy` 访问远端控制 Socket。
 
 客户端接受 Codex CLI / App Server **0.164.0 及更新的 0.x 版本**，包含 `0.180.0` 和 `0.180.0-alpha.5.1`。GHub 用 CLI `--version` 校验可执行文件，并从 `initialize` 的 `appServerVersion` 或 `userAgent` 校验实际连接的 App Server。Codex 0.180.0 的 `initialize` 返回 `codexHome`、`platformFamily`、`platformOs` 和 `userAgent`。握手后读取的 `daemon version` 及其 `appServerVersion` 用于诊断默认服务。
 
-默认控制 Socket 通常是 `~/.codex/app-server-control/app-server-control.sock`。在 Codex 0.180.0 的 Linux 实现中，该链接指向 `/tmp/codex-daemon-<uid>/` 下的实际监听地址。ChatGPT 桌面端和 Codex daemon 可以持有默认控制 Socket，并在同一远端用户下共用 `~/.codex`。GHub 先通过 SSH 建立代理并初始化，成功后即可使用对应的 App Server。默认 Socket 不可用时，可从 GHub 确认 `daemon bootstrap`。在配置成功或遇到 Socket 已占用时，GHub 重新探测同一路径。自定义 Socket 通过 `--sock` 传入远端代理。
+默认控制 Socket 通常是 `~/.codex/app-server-control/app-server-control.sock`。在 Codex 0.180.0 的 Linux 实现中，该链接指向 `/tmp/codex-daemon-<uid>/` 下的实际监听地址。ChatGPT 桌面端和 Codex daemon 可以持有默认控制 Socket，并在同一远端用户下共用 `~/.codex`。GHub 先通过 SSH 建立代理并初始化，成功后即可使用对应的 App Server。默认 Socket 不可用时，可从 GHub 确认 `daemon bootstrap`。在配置成功或遇到 Socket 已占用时，GHub 在短时间内探测同一路径，最多三次。Socket 权限不足或代理握手失败时显示错误，等待手动重试。自定义 Socket 通过 `--sock` 传入远端代理。
 
 传输过程如下：
 

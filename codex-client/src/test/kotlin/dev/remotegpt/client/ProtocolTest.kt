@@ -48,8 +48,10 @@ class ProtocolTest {
 
     @Test fun `writer errors are recognized without matching unrelated RPC failures`() {
         assertTrue(RpcException(-32600, "thread a-123 already has an active writer", "thread/resume").isThreadWriterConflict())
-        assertTrue(RpcException(-32603, "thread-store conflict: the writer already holds this lease", "turn/start").isThreadWriterConflict())
-        assertFalse(RpcException(-32603, "thread-store conflict: stale metadata revision", "thread/name/set").isThreadWriterConflict())
+        assertTrue(RpcException(-32603, "thread-store conflict: thread a-123 already has an active writer", "turn/start").isThreadWriterConflict())
+        for (method in listOf("thread/name/set", "thread/resume", "turn/start", "turn/steer")) {
+            assertFalse(RpcException(-32603, "thread-store conflict: stale metadata revision", method).isThreadWriterConflict())
+        }
         assertFalse(RpcException(-32603, "thread a-123 already has an active writer", "initialize").isThreadWriterConflict())
         assertFalse(RpcException(-32600, "no rollout found for thread id a-123", "thread/resume").isThreadWriterConflict())
     }

@@ -27,8 +27,11 @@ class SharedSocketTransportTest {
             assertEquals(SharedSocketFailure.UNAVAILABLE, drainSocketDiagnostics(stderr.byteInputStream()))
         }
         assertNull(drainSocketDiagnostics("ssh: Connection refused (os error 111)".byteInputStream()))
-        assertNull(drainSocketDiagnostics("Error: failed to connect to socket at /private/shared.sock\nCaused by:\nPermission denied (os error 13)".byteInputStream()))
-        assertNull(drainSocketDiagnostics("Error: failed to connect to socket at /private/shared.sock\nCaused by:\n权限不够 (os error 13)".byteInputStream()))
+        assertNull(drainSocketDiagnostics("sh: permission denied (os error 13)".byteInputStream()))
+        for (cause in listOf("Permission denied (os error 13)", "权限不够 (os error 13)", "Operation not permitted (os error 1)")) {
+            val stderr = "Error: failed to connect to socket at /private/shared.sock\nCaused by:\n$cause"
+            assertEquals(SharedSocketFailure.ACCESS_DENIED, drainSocketDiagnostics(stderr.byteInputStream()))
+        }
     }
 
     @Test fun `diagnostics keep occupied precedence after long notices and split reads`() {
@@ -41,7 +44,9 @@ class SharedSocketTransportTest {
             override fun read(bytes: ByteArray, offset: Int, length: Int): Int =
                 super.read(bytes, offset, minOf(length, 3))
         }
-        val failure = drainSocketDiagnostics(input)
+        val reported = mutableListOf<SharedSocketFailure>()
+        val failure = drainSocketDiagnostics(input, onFailure = reported::add)
+        assertEquals(listOf(SharedSocketFailure.UNAVAILABLE, SharedSocketFailure.IN_USE), reported)
         assertEquals(SharedSocketFailure.IN_USE, failure)
         assertEquals("shared_socket_in_use", connectionDiagnostic(failure?.exception()))
         assertEquals("shared_socket_unavailable", connectionDiagnostic(SharedSocketUnavailable()))

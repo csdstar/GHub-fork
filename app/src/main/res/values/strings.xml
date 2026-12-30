@@ -633,6 +633,8 @@
     <string name="ui_daemon_not_running_error">No App Server is listening on the default shared socket. Set up the background service to connect.</string>
     <string name="ui_shared_socket_unavailable">GHub could not reach the configured App Server socket. Check the socket path and make sure its App Server is running, then retry.</string>
     <string name="ui_shared_socket_in_use">Another App Server already owns the shared socket, and GHub could not connect to it. Wait for that service to become ready, then retry.</string>
+    <string name="ui_shared_socket_access_denied">The SSH user cannot access the App Server socket. Check its path and permissions, then retry.</string>
+    <string name="ui_shared_socket_not_ready">Setup finished, but the default shared socket is still unreachable. Check whether App Server is running, then retry.</string>
     <string name="ui_remote_command_failed_error">Remote command failed. Check the Codex executable path and service status.</string>
     <string name="ui_remote_command_timeout_error">Remote command timed out. Checking connection.</string>
     <string name="ui_proxy_connect_failed_error">Could not connect to the App Server proxy. Check service status and version.</string>

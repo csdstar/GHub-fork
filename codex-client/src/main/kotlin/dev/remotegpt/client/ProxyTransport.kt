@@ -11,6 +11,7 @@ import java.io.OutputStream
 import java.net.*
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.SocketFactory
 
 /** The official proxy is a byte tunnel to a WebSocket, not a JSONL transport. */
@@ -28,7 +29,10 @@ class ProxyTransport(private val ssh: SshConnection) : MessageTransport {
             ensureActive()
             val channel = ssh.proxy().also { command = it }
             // Always drain stderr separately. It must never enter the JSON/WebSocket parser.
-            val diagnostics = ioScope.async { runCatching { drainSocketDiagnostics(channel.errorStream) }.getOrNull() }
+            val observedFailure = AtomicReference<SharedSocketFailure>()
+            val diagnostics = ioScope.launch {
+                runCatching { drainSocketDiagnostics(channel.errorStream, onFailure = observedFailure::set) }
+            }
             val upgraded = AtomicBoolean(false)
             val stream = StreamSocket(channel.inputStream, channel.outputStream) {
                 // During a failed upgrade the CLI can still be writing its explanation to stderr.
@@ -52,7 +56,8 @@ class ProxyTransport(private val ssh: SshConnection) : MessageTransport {
             ws.connectionLostTimeout = 30
             socket = ws
             if (!ws.connectBlocking(20, TimeUnit.SECONDS)) {
-                val failure = withTimeoutOrNull(1_000) { diagnostics.await() }
+                withTimeoutOrNull(1_000) { diagnostics.join() }
+                val failure = observedFailure.get()
                 close()
                 throw failure?.exception()
                     ?: ClientStateException(ClientErrorCode.PROXY_CONNECT_FAILED, "Could not connect to Codex App Server proxy")

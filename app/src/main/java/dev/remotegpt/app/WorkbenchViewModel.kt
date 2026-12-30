@@ -646,7 +646,10 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
     private fun requiresAttention(error: Throwable, stage: String): Boolean {
         val causes = generateSequence(error) { it.cause }.take(8).toList()
         if (causes.any { it is HostKeyRejected || it is UnsupportedServer || it is DaemonNotRunning ||
-                it is SharedSocketUnavailable || it is SharedSocketInUse }) return true
+                it is SharedSocketUnavailable || it is SharedSocketInUse || it is SharedSocketAccessDenied ||
+                it is SharedSocketNotReady }) return true
+        if (stage == "proxy_initialize" && error is ClientStateException &&
+            error.code == ClientErrorCode.PROXY_CONNECT_FAILED) return true
         if (causes.any { it is java.net.SocketException || it is java.net.SocketTimeoutException || it is java.io.EOFException }) return false
         return causes.any { it is RpcException || it.javaClass.simpleName == "UserAuthException" ||
             it is IllegalArgumentException || it is java.security.GeneralSecurityException } ||
@@ -1015,6 +1018,8 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         is DaemonNotRunning -> tr(R.string.ui_daemon_not_running_error)
         is SharedSocketUnavailable -> tr(R.string.ui_shared_socket_unavailable)
         is SharedSocketInUse -> tr(R.string.ui_shared_socket_in_use)
+        is SharedSocketAccessDenied -> tr(R.string.ui_shared_socket_access_denied)
+        is SharedSocketNotReady -> tr(R.string.ui_shared_socket_not_ready)
         is RemoteCommandFailed -> tr(R.string.ui_remote_command_failed_error)
         is RemoteCommandTimeout -> tr(R.string.ui_remote_command_timeout_error)
         is EventBacklog -> tr(R.string.ui_output_processing_is_behind_restoring_the_session)
