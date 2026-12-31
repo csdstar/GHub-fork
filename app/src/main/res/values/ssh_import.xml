@@ -1,0 +1,19 @@
+<resources>
+    <string name="backup_full">Encrypted full backup</string>
+    <string name="backup_password">Backup password</string>
+    <string name="backup_repeat">Repeat password</string>
+    <string name="backup_secret_hint">Includes stored passwords, private keys and passphrases. Use a separate password of 10 or more characters. It cannot be recovered.</string>
+    <string name="backup_encrypted_hint">Enter the independent backup password to restore settings and saved credentials.</string>
+    <string name="backup_plain_hint">Settings only. Check the source and remote executable before connecting.</string>
+    <string name="backup_overwrite">Overwrite matching connections</string>
+    <string name="backup_overwrite_hint">Updates offline connections with the same name, endpoint, user, authentication and jump route. Included credentials replace existing ones. Missing credentials are kept.</string>
+    <string name="backup_merge_hint">Merge and skip identical settings. Choose overwrite to restore credentials for existing connections.</string>
+    <string name="backup_full_saved">Saved encrypted backup. Keep the password separately.</string>
+    <string name="backup_busy">SSH settings are busy. Try again shortly.</string>
+    <string name="backup_bad_password">Incorrect password or damaged backup. No changes made.</string>
+    <string name="backup_disconnect">Disconnect matching servers before overwriting, or merge instead.</string>
+    <string name="backup_import_plain">Added %1$d, updated %2$d, skipped %3$d. Supply missing credentials before connecting.</string>
+    <string name="backup_import_full">Added %1$d, updated %2$d, skipped %3$d. Restored available credentials.</string>
+    <string name="backup_ambiguous">Several connections match. No changes made. Merge instead or give connections distinct names.</string>
+    <string name="backup_cleanup_failed">Connections restored. Some old credentials could not be removed from encrypted storage.</string>
+</resources>

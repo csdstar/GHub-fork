@@ -93,7 +93,7 @@ class DesignPreviewActivity : androidx.appcompat.app.AppCompatActivity() {
     if (screen == "settings") { SettingsScreen(theme, 1, false, back, {}, { screen = "hosts" }, {}, {}, {}, {}); return@WorkbenchTheme }
     if (screen == "hosts") {
         HostsScreen(listOf(sampleHost), mapOf("demo" to sampleWorkspace), back, { screen = "host" },
-            onAdd = {}, onExport = {}, onImport = {})
+            onAdd = {}, onExport = {}, onImport = {}, onFullExport = {})
         return@WorkbenchTheme
     }
     if (screen == "host") { HostDetailsScreen(sampleHost, sampleWorkspace, back, {}, {}, {}); return@WorkbenchTheme }

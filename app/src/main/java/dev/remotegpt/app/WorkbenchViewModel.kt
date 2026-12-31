@@ -452,7 +452,15 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
     fun terminalExtraKeys(value: Boolean) { launchStorage { app.settings.terminalExtraKeys(value) } }
     fun selectHost(id: String) { mutable.update { it.copy(activeHost = id, tab = WorkspaceTab.SESSIONS) }; launchStorage { app.settings.activeHost(id) } }
 
+    private val profileWrites = Mutex()
+    private var replacingHosts = emptySet<String>()
+
     fun saveProfile(profile: HostProfile, credentials: Map<String, Credential>, onSaved: (Boolean) -> Unit = {}) = viewModelScope.launch {
+        if (!profileWrites.tryLock()) {
+            message(tr(R.string.backup_busy))
+            onSaved(false)
+            return@launch
+        }
         try {
             require(profile.name.isNotBlank()) { tr(R.string.ui_enter_a_connection_name) }
             require(profile.codexPath.isNotBlank() && '\n' !in profile.codexPath) { tr(R.string.ui_enter_the_codex_executable_path) }
@@ -497,8 +505,16 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
             onSaved(true)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { message(e.message ?: tr(R.string.ui_save_failed)); onSaved(false) }
+        finally { profileWrites.unlock() }
     }
     fun deleteProfile(profile: HostProfile) = launchStorage {
+        if (!profileWrites.tryLock()) {
+            message(tr(R.string.backup_busy))
+            return@launchStorage
+        }
+        try { removeProfile(profile) } finally { profileWrites.unlock() }
+    }
+    private suspend fun removeProfile(profile: HostProfile) {
         disconnect(profile.id)
         conversationCacheGeneration++
         conversationCheckpoints.cancelMatching { it.first == profile.id }
@@ -562,6 +578,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun connect(host: String? = state.value.activeHost, bootstrap: Boolean = false) {
         if (host == null) return
+        if (host in replacingHosts) { message(tr(R.string.backup_busy)); return }
         retryBlocked.remove(host)
         desiredConnections += host
         if (runtimes[host] != null) { checkConnection(host); return }
@@ -1118,7 +1135,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
     private suspend fun waitForFileRuntime(host: String): FileRuntime? {
         fileRuntimes[host]?.let { return it }
         runtimes[host]?.let { runtime -> return FileRuntime(runtime.ssh, runtime.files) }
-        if (!foreground) return null
+        if (!foreground || host in replacingHosts) return null
         desiredConnections += host
         connect(host)
         withTimeoutOrNull(45_000) {
@@ -2698,34 +2715,85 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
     private suspend fun savedProfiles(): List<HostProfile> =
         dao.savedHosts().map { wireJson.decodeFromString<HostProfile>(it.json) }
 
-    fun exportServerBackup(uri: Uri) = viewModelScope.launch {
-        try {
-            withContext(Dispatchers.IO) {
-                val backup = HostProfileBackup.encode(savedProfiles())
-                val destination = app.contentResolver.openOutputStream(uri, "wt") ?: error("Cannot open backup file")
-                destination.use { it.write(backup) }
+    private fun profileTransfer(failure: Int, password: CharArray? = null, action: suspend () -> Unit) =
+        viewModelScope.launch {
+            if (!profileWrites.tryLock()) {
+                message(tr(R.string.backup_busy))
+                return@launch
             }
-            message(tr(R.string.ui_server_backup_exported))
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { message(tr(R.string.ui_server_backup_export_failed)) }
+            try { action() }
+            catch (e: CancellationException) { throw e }
+            catch (_: ServerBackup.AmbiguousRestore) { message(tr(R.string.backup_ambiguous)) }
+            catch (_: Exception) { message(tr(failure)) }
+            finally { profileWrites.unlock() }
+        }.also { job ->
+            // Including cancellation before the launch block starts.
+            job.invokeOnCompletion { password?.fill('\u0000') }
+        }
+
+    fun exportServerBackup(uri: Uri, password: CharArray? = null) =
+        profileTransfer(R.string.ui_server_backup_export_failed, password) {
+            withContext(Dispatchers.IO) {
+                require(uri.scheme == android.content.ContentResolver.SCHEME_CONTENT)
+                val profiles = savedProfiles()
+                require(profiles.isNotEmpty())
+                val bytes = if (password == null) HostProfileBackup.encode(profiles)
+                    else ServerBackup.encrypt(profiles, password, app.secrets::read)
+                try {
+                    ensureActive()
+                    val destination = app.contentResolver.openOutputStream(uri, "wt") ?: error("Cannot open backup file")
+                    destination.use { it.write(bytes) }
+                } finally { bytes.fill(0) }
+            }
+            message(tr(if (password == null) R.string.ui_server_backup_exported else R.string.backup_full_saved))
+        }
+
+    private suspend fun commitRestore(current: List<HostProfile>, plan: RestorePlan): Boolean {
+        if (plan.replacements.any { ui(it).connection != ConnectionStatus.OFFLINE || it in desiredConnections ||
+                it in fileRuntimes || it in runtimes || connections[it]?.isActive == true }) {
+            message(tr(R.string.backup_disconnect))
+            return false
+        }
+        currentCoroutineContext().ensureActive()
+        replacingHosts = plan.replacements
+        try {
+            // Finish or undo staged Keystore writes even if the Activity is closed during commit.
+            val clean = withContext(NonCancellable + Dispatchers.IO) {
+                plan.commit(app.secrets::save, app.secrets::remove) {
+                    app.database.withTransaction {
+                        check(savedProfiles().associateBy { it.id } == current.associateBy { it.id })
+                        val (updates, adds) = plan.hosts.map { HostRow(it.id, wireJson.encodeToString(it)) }
+                            .partition { it.id in plan.replacements }
+                        if (adds.isNotEmpty()) dao.insertHosts(adds)
+                        updates.forEach { dao.putHost(it) }
+                    }
+                }
+            }
+            if (!clean) message(tr(R.string.backup_cleanup_failed))
+            return clean
+        } finally { replacingHosts = emptySet() }
     }
 
-    fun importServerBackup(uri: Uri) = viewModelScope.launch {
-        try {
-            val backup = withContext(Dispatchers.IO) {
-                val source = app.contentResolver.openInputStream(uri) ?: error("Cannot open backup file")
-                source.use { HostProfileBackup.decode(it) }
+    internal fun importServerBackup(file: ByteArray, password: CharArray?, overwrite: Boolean) =
+        profileTransfer(R.string.ui_server_backup_import_failed, password) {
+            val backup = try {
+                withContext(Dispatchers.Default) { ServerBackup.decode(file, password) }
+            } catch (_: javax.crypto.BadPaddingException) {
+                message(tr(R.string.backup_bad_password))
+                return@profileTransfer
             }
-            val added = app.database.withTransaction {
-                val profiles = backup.newProfiles(savedProfiles())
-                if (profiles.isNotEmpty()) dao.insertHosts(profiles.map { HostRow(it.id, wireJson.encodeToString(it)) })
-                profiles.size
+            val current = savedProfiles()
+            val plan = withContext(Dispatchers.Default) { backup.plan(current, overwrite) }
+            if (plan.hosts.isEmpty()) {
+                message(tr(R.string.ui_server_backup_no_new_connections))
+            } else if (commitRestore(current, plan)) {
+                val updated = plan.replacements.size
+                message(if (password == null && updated == 0 && plan.skipped == 0)
+                    tr(R.string.ui_server_backup_imported, plan.hosts.size)
+                else tr(if (password == null) R.string.backup_import_plain else R.string.backup_import_full,
+                    plan.hosts.size - updated, updated, plan.skipped))
             }
-            message(if (added == 0) tr(R.string.ui_server_backup_no_new_connections)
-                else tr(R.string.ui_server_backup_imported, added))
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { message(tr(R.string.ui_server_backup_import_failed)) }
-    }
+        }.also { job -> job.invokeOnCompletion { file.fill(0) } }
 
     override fun onCleared() {
         network.unregisterNetworkCallback(networkCallback)

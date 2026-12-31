@@ -291,6 +291,7 @@ private fun formatStorageBytes(bytes: Long): String = formatByteSize(bytes)
 
 @Composable fun HostsScreen(profiles: List<HostProfile>, workspaces: Map<String, HostWorkspace>, onBack: () -> Unit,
     onOpen: (HostProfile) -> Unit, onAdd: () -> Unit, onExport: () -> Unit, onImport: () -> Unit,
+    onFullExport: () -> Unit,
     snackbar: SnackbarHostState? = null) {
     var showBackupActions by rememberSaveable { mutableStateOf(false) }
     ManagementPage(tr(R.string.ui_servers), onBack, snackbar = snackbar, actions = {
@@ -301,6 +302,8 @@ private fun formatStorageBytes(bytes: Long): String = formatByteSize(bytes)
             DropdownMenu(expanded = showBackupActions, onDismissRequest = { showBackupActions = false }) {
                 DropdownMenuItem(text = { Text(tr(R.string.ui_export_server_backup)) }, enabled = profiles.isNotEmpty(),
                     onClick = { showBackupActions = false; onExport() })
+                DropdownMenuItem(text = { Text(tr(R.string.backup_full)) }, enabled = profiles.isNotEmpty(),
+                    onClick = { showBackupActions = false; onFullExport() })
                 DropdownMenuItem(text = { Text(tr(R.string.ui_import_server_backup)) },
                     onClick = { showBackupActions = false; onImport() })
             }
