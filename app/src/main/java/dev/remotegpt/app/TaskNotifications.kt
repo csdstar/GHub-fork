@@ -73,8 +73,8 @@ internal class TaskNotificationTracker {
     private val results = mutableMapOf<String, String>()
     /** Attention tags already seen (posted, or shown in-app while foreground). */
     private val knownAttention = mutableMapOf<String, String>() // tag -> thread
-    /** Attention tags currently in the tray -> request key their actions target. */
-    private val postedAttention = mutableMapOf<String, String>()
+    /** Refresh a posted action silently if its request key or write access changes. */
+    private val postedAttention = mutableMapOf<String, Pair<String, Boolean>>()
 
     fun update(state: WorkbenchState, foreground: Boolean): List<TaskNotice> {
         val notices = mutableListOf<TaskNotice>()
@@ -125,7 +125,8 @@ internal class TaskNotificationTracker {
                 val inView = viewing && ws.selectedThread == thread
                 val notice = TaskNotice.Attention(host, thread, title(thread), hostName, request.key, stableId,
                     question, requestDetail(request, question), silent = tag in knownAttention,
-                    canApproveDirectly = canApproveDirectly(request, question))
+                    canApproveDirectly = !ws.observing(thread) && canApproveDirectly(request, question))
+                val action = request.key to notice.canApproveDirectly
                 when {
                     inView -> {
                         knownAttention[tag] = thread
@@ -133,10 +134,10 @@ internal class TaskNotificationTracker {
                     }
                     tag !in knownAttention -> {
                         knownAttention[tag] = thread
-                        if (!foreground) { postedAttention[tag] = request.key; notices += notice }
+                        if (!foreground) { postedAttention[tag] = action; notices += notice }
                     }
-                    postedAttention[tag]?.let { it != request.key } == true -> {
-                        postedAttention[tag] = request.key
+                    postedAttention[tag]?.let { it != action } == true -> {
+                        postedAttention[tag] = action
                         notices += notice
                     }
                 }

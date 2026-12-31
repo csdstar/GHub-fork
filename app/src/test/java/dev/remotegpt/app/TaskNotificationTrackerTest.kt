@@ -65,6 +65,20 @@ class TaskNotificationTrackerTest {
         assertEquals(listOf(TaskNotice.Result(host, "t1", "Fix reconnect", "dev box", failed = true)), notices)
     }
 
+    @Test fun writerConflictSilentlyRetiresAnExistingApprovalAction() {
+        val tracker = TaskNotificationTracker()
+        val active = state(approvals = listOf(approval("e1")))
+        val readOnly = active.copy(workspaces = mapOf(host to active.workspace.copy(
+            threadProblems = mapOf(thread.id to ThreadProblem("busy", writerConflict = true)))))
+        val first = tracker.update(active, foreground = false).single() as TaskNotice.Attention
+        assertTrue(first.canApproveDirectly)
+        val locked = tracker.update(readOnly, foreground = false).single() as TaskNotice.Attention
+        assertTrue(locked.silent && !locked.canApproveDirectly)
+        assertTrue(tracker.update(readOnly, foreground = false).isEmpty())
+        val restored = tracker.update(active, foreground = false).single() as TaskNotice.Attention
+        assertTrue(restored.silent && restored.canApproveDirectly)
+    }
+
     @Test fun approvalAlertsOnceSurvivesReconnectAndClosesWhenResolved() {
         val tracker = TaskNotificationTracker()
         tracker.update(state(), foreground = false)
