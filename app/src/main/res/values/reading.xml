@@ -16,4 +16,8 @@
         <item quantity="other">%1$d other events</item>
     </plurals>
     <string name="ui_cached_file_changes">Only some file changes are cached. Refresh history to load the full list.</string>
+    <string name="chat_select_reply">Select Markdown source</string>
+    <string name="chat_copy_selection">Copy</string>
+    <string name="chat_select_hint">Press and hold, then drag to the edge to scroll.</string>
+    <string name="chat_select_all">Select all</string>
 </resources>
