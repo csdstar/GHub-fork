@@ -26,6 +26,7 @@ import dev.remotegpt.app.data.OpenSshConfig
 import dev.remotegpt.app.data.identityFileName
 import dev.remotegpt.app.data.readPrivateKey
 import dev.remotegpt.app.tr
+import dev.remotegpt.app.trq
 import dev.remotegpt.client.Credential
 import dev.remotegpt.client.SshEndpoint
 import dev.remotegpt.client.readLimited
@@ -200,7 +201,7 @@ private fun SshEndpoint.importLabel(defaultUser: String): String {
                 if (!reviewing) {
                     item {
                         Text(tr(R.string.ssh_config_choose, selected.size, all.size), style = MaterialTheme.typography.bodyMedium)
-                        if (config.partial || config.skipped > 0) Text(tr(R.string.ssh_config_partial, config.skipped),
+                        if (config.partial || config.skipped > 0) Text(trq(R.plurals.ssh_config_partial, config.skipped),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { selected = if (selected == all) emptySet() else all }) {
                             Text(tr(if (selected == all) R.string.ssh_config_clear else R.string.ssh_config_select_all))
@@ -224,7 +225,7 @@ private fun SshEndpoint.importLabel(defaultUser: String): String {
                     }
                 } else {
                     item {
-                        Text(tr(R.string.ssh_config_confirm, chosen.size), style = MaterialTheme.typography.bodyMedium)
+                        Text(trq(R.plurals.ssh_config_confirm, chosen.size), style = MaterialTheme.typography.bodyMedium)
                         if (missingUser) OutlinedTextField(username, { value ->
                             if (value.length > 255) return@OutlinedTextField
                             if (value.trim() != username.trim()) {

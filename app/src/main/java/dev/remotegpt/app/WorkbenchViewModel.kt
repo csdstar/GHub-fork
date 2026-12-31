@@ -2774,7 +2774,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         val missing = plan.hosts.flatMap { it.jumps + it.endpoint }.count {
             it.auth == AuthKind.PRIVATE_KEY && it.credentialId !in plan.secrets
         }
-        message(tr(R.string.ssh_config_result, plan.hosts.size, plan.skipped, missing))
+        message(AppStrings.quantity(R.plurals.ssh_config_result, missing, plan.hosts.size, plan.skipped, missing))
     }
 
     private suspend fun commitRestore(current: List<HostProfile>, plan: RestorePlan): Boolean {

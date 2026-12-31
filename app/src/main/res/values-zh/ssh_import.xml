@@ -19,15 +19,21 @@
     <string name="ssh_config_import">导入 SSH config</string>
     <string name="ssh_config_review">确认连接与私钥</string>
     <string name="ssh_config_choose">已选 %1$d / %2$d。请核对主机地址和跳板路径。</string>
-    <string name="ssh_config_partial">已跳过 %1$d 项。仅提取常用连接参数与首个私钥路径。不执行 Include、命令或代理转发。</string>
+    <plurals name="ssh_config_partial">
+        <item quantity="other">已跳过 %1$d 项。仅提取常用连接参数与首个私钥路径。不执行 Include、命令或代理转发。</item>
+    </plurals>
     <string name="ssh_config_clear">取消全选</string>
     <string name="ssh_config_user">缺少 User 时使用的用户名</string>
-    <string name="ssh_config_confirm">将新增最多 %1$d 个连接，跳过已存在的配置。连接前请核对认证方式。</string>
+    <plurals name="ssh_config_confirm">
+        <item quantity="other">将新增最多 %1$d 个连接，跳过已存在的配置。连接前请核对认证方式。</item>
+    </plurals>
     <string name="ssh_config_key_hint">选择私钥所在文件夹，按文件名匹配所选主机和跳板机的私钥。必要时开启「显示隐藏文件」。也可逐个选择。确认导入后，GHub 会加密保存私钥副本。</string>
     <string name="ssh_config_unlink">取消关联</string>
     <string name="ssh_config_save">确认导入</string>
     <string name="ssh_config_next">下一步</string>
-    <string name="ssh_config_result">已新增 %1$d 个，跳过 %2$d 个。还有 %3$d 处需补充私钥。</string>
+    <plurals name="ssh_config_result">
+        <item quantity="other">已新增 %1$d 个，跳过 %2$d 个。还有 %3$d 处需补充私钥。</item>
+    </plurals>
     <string name="ssh_config_failed">导入失败，请选择含具体 Host 别名的 UTF-8 SSH config 文件（不超过 512 KiB）。</string>
     <string name="ssh_link_folder">从文件夹关联私钥</string>
     <string name="ssh_link_result">本次已关联 %1$d / %2$d 个路径。请在下方核对，未匹配的私钥可单独选择。</string>
