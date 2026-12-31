@@ -91,10 +91,7 @@ import kotlinx.coroutines.*
         val target = editor.importTarget
         if (uri != null) scope.launch {
             try {
-                val text = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { stream ->
-                    readLimited(stream, 65536).decodeToString()
-                } ?: error(tr(R.string.ui_cannot_read_private_key)) }
-                require(text.contains("PRIVATE KEY")) { tr(R.string.ui_select_a_private_key_not_a_pub) }
+                val text = readPrivateKeyDocument(context.contentResolver, uri)
                 // A picker result must never attach to a removed hop or a different draft.
                 val current = editor.profile
                 if (current?.id == profile.id && (current.jumps + current.endpoint).any { it.credentialId == target }) {
@@ -103,7 +100,8 @@ import kotlinx.coroutines.*
                     error = null
                 }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = e.message }
+            catch (_: IllegalArgumentException) { error = tr(R.string.ui_select_a_private_key_not_a_pub) }
+            catch (_: Exception) { error = tr(R.string.ui_cannot_read_private_key) }
         }
     }
     val endpoint = if (section == HostEditorSection.JUMP || section == HostEditorSection.JUMP_AUTH)
@@ -348,7 +346,7 @@ internal fun validateHostDraft(profile: HostProfile, credentials: Map<String, Cr
     }
 }
 
-@Composable private fun SecretField(value: String, onChange: (String) -> Unit, label: Int, enabled: Boolean) {
+@Composable internal fun SecretField(value: String, onChange: (String) -> Unit, label: Int, enabled: Boolean) {
     var visible by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value,

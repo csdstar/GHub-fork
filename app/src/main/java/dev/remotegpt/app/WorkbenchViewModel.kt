@@ -2748,6 +2748,18 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
             message(tr(if (password == null) R.string.ui_server_backup_exported else R.string.backup_full_saved))
         }
 
+    internal fun importSshConfig(
+        config: OpenSshConfig, names: Set<String>, keys: Map<String, Credential>, defaultUser: String,
+    ) = profileTransfer(R.string.ssh_config_failed) {
+        val current = savedProfiles()
+        val plan = withContext(Dispatchers.Default) { config.plan(names, keys, current, defaultUser) }
+        if (plan.hosts.isNotEmpty() && !commitRestore(current, plan)) return@profileTransfer
+        val missing = plan.hosts.flatMap { it.jumps + it.endpoint }.count {
+            it.auth == AuthKind.PRIVATE_KEY && it.credentialId !in plan.secrets
+        }
+        message(tr(R.string.ssh_config_result, plan.hosts.size, plan.skipped, missing))
+    }
+
     private suspend fun commitRestore(current: List<HostProfile>, plan: RestorePlan): Boolean {
         if (plan.replacements.any { ui(it).connection != ConnectionStatus.OFFLINE || it in desiredConnections ||
                 it in fileRuntimes || it in runtimes || connections[it]?.isActive == true }) {
