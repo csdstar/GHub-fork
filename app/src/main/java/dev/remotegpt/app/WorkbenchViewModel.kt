@@ -1100,7 +1100,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         is ProxyClosed -> if (e.heartbeat) tr(R.string.ui_connection_heartbeat_timed_out_reconnecting) else tr(R.string.ui_the_remote_proxy_closed_reconnecting)
         is ClientArgumentException -> clientErrorText(e.code)
         is ClientStateException -> clientErrorText(e.code)
-        is RpcException -> if (e.isThreadWriterConflict()) tr(R.string.observer_detail) else e.message.orEmpty()
+        is RpcException -> if (e.isThreadWriterConflict()) tr(R.string.ui_thread_active_writer) else e.message.orEmpty()
         is UnsupportedServer -> e.message.orEmpty()
         else -> when {
             isOversizedCache(e) -> tr(R.string.ui_local_session_cache_was_too_large_and)

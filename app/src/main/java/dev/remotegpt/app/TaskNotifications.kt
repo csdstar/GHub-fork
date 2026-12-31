@@ -254,7 +254,7 @@ internal class TaskNotifier(private val context: Context) {
         if (notice.requestKey == null) {
             val text = tr(R.string.observer_detail)
             return base(CHANNEL_ATTENTION, notice.tag, notice.host, notice.thread, notice.hostName)
-                .setContentTitle(notice.title.ifBlank { tr(R.string.observer_label) })
+                .setContentTitle(notice.title.ifBlank { tr(R.string.ui_session_active_on_another_client) })
                 .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setPublicVersion(publicVersion(CHANNEL_ATTENTION, text)).setSilent(true).build()
         }
