@@ -1,0 +1,18 @@
+<resources>
+    <string name="chat_execution_details">Execution details</string>
+    <string name="chat_prev">Previous</string>
+    <string name="chat_next">Next</string>
+    <string name="chat_generated_image">Generated image</string>
+    <plurals name="chat_viewed_images">
+        <item quantity="one">Viewed %1$d image</item>
+        <item quantity="other">Viewed %1$d images</item>
+    </plurals>
+    <plurals name="chat_command_count">
+        <item quantity="one">%1$d command</item>
+        <item quantity="other">%1$d commands</item>
+    </plurals>
+    <plurals name="chat_other_count">
+        <item quantity="one">%1$d other event</item>
+        <item quantity="other">%1$d other events</item>
+    </plurals>
+</resources>

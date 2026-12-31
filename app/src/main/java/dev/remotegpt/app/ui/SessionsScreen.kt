@@ -319,6 +319,7 @@ import dev.remotegpt.client.*
                             imagePreviews = ws.imagePreviews,
                             imageLoading = ws.imageLoading,
                             onLoadImage = vm::loadImagePreview,
+                            onExpand = { followingLatest = false },
                             revision = revision.takeIf { row.turnId == editableMessage?.turnId || row.turnId == draft.edit?.turnId },
                         )
                     }

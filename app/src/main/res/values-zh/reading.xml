@@ -1,0 +1,15 @@
+<resources>
+    <string name="chat_execution_details">执行过程</string>
+    <string name="chat_prev">上一页</string>
+    <string name="chat_next">下一页</string>
+    <string name="chat_generated_image">生成的图片</string>
+    <plurals name="chat_viewed_images">
+        <item quantity="other">查看了 %1$d 张图片</item>
+    </plurals>
+    <plurals name="chat_command_count">
+        <item quantity="other">执行了 %1$d 条命令</item>
+    </plurals>
+    <plurals name="chat_other_count">
+        <item quantity="other">其他事件 %1$d 条</item>
+    </plurals>
+</resources>

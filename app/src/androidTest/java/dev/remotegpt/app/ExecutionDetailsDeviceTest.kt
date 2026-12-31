@@ -1,0 +1,37 @@
+package dev.remotegpt.app
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.remotegpt.app.ui.*
+import dev.remotegpt.client.TimelineItem
+import org.junit.Rule
+import org.junit.Test
+
+class ExecutionDetailsDeviceTest {
+    @get:Rule val compose = createComposeRule()
+    private val app get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test fun executionStaysFoldedAcrossMoreImagesAndCanPageThroughEveryPath() {
+        var count by mutableIntStateOf(23)
+        compose.setContent { WorkbenchTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                TurnContent(List(count) { TimelineItem("i$it", "t", "imageView", "", true, listOf("/shot$it.png")) }, false, {})
+            }
+        } }
+        val title = app.getString(R.string.chat_execution_details)
+        compose.onNodeWithText(title).performClick()
+        compose.onNodeWithText("shot22.png").assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.chat_next)).performClick()
+        compose.onNodeWithText("shot22.png").assertExists()
+        compose.onNodeWithText(title).performClick()
+        compose.runOnIdle { count++ }
+        compose.onNodeWithText(app.resources.getQuantityString(R.plurals.chat_viewed_images, 24, 24)).assertIsDisplayed()
+        compose.onNodeWithText("shot22.png").assertDoesNotExist()
+    }
+}

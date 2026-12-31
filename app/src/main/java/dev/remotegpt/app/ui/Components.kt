@@ -161,7 +161,8 @@ internal val LocalSecureScreen = staticCompositionLocalOf<(Boolean) -> Unit> { {
     }
 }
 
-private val knownTimelineKinds = setOf(
+internal val knownTimelineKinds = dev.remotegpt.client.structuredToolKinds + setOf(
+    "imageGeneration",
     "userMessage", "agentMessage", "plan", "commandExecution",
     "fileChange", "imageView", "dynamicToolCall", "contextCompaction", "reasoning",
 )
@@ -194,7 +195,7 @@ private val knownTimelineKinds = setOf(
     val tool = item.kind !in setOf("userMessage", "agentMessage", "plan")
     // Tool output is secondary context. Keep command results, reasoning and
     // failures compact by default; the final assistant answer stays open.
-    var expanded by rememberSaveable(item.identityKey) { mutableStateOf(!tool || item.kind == "imageView") }
+    var expanded by rememberSaveable(item.identityKey) { mutableStateOf(!tool || item.kind == "imageView" || item.kind == "imageGeneration") }
     Column(Modifier.fillMaxWidth().padding(start = if (user) 32.dp else 0.dp), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
         val content: @Composable () -> Unit = {
             Column(Modifier.padding(horizontal = if (user) 14.dp else 0.dp, vertical = if (user) 12.dp else 0.dp)) {
@@ -216,8 +217,8 @@ private val knownTimelineKinds = setOf(
                         .heightIn(min = 48.dp).padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(when (item.kind) { "fileChange" -> WorkbenchIcons.Difference; "commandExecution" -> WorkbenchIcons.Terminal; "imageView" -> WorkbenchIcons.Image; else -> WorkbenchIcons.Checklist }, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(when (item.kind) { "fileChange" -> tr(R.string.ui_file_changes); "commandExecution" -> tr(R.string.ui_command_execution); "imageView" -> tr(R.string.ui_image_view); "plan" -> tr(R.string.ui_execution_plan); "reasoning" -> tr(R.string.ui_reasoning_summary); "dynamicToolCall" -> item.dynamicToolCall?.displayName?.takeIf { it.isNotBlank() } ?: tr(R.string.ui_tool_call); else -> item.kind }, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(when (item.kind) { "fileChange" -> WorkbenchIcons.Difference; "commandExecution" -> WorkbenchIcons.Terminal; "imageView", "imageGeneration" -> WorkbenchIcons.Image; else -> WorkbenchIcons.Checklist }, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(when (item.kind) { "fileChange" -> tr(R.string.ui_file_changes); "commandExecution" -> tr(R.string.ui_command_execution); "imageView" -> tr(R.string.ui_image_view); "imageGeneration" -> tr(R.string.chat_generated_image); "plan" -> tr(R.string.ui_execution_plan); "reasoning" -> tr(R.string.ui_reasoning_summary); "dynamicToolCall" -> item.dynamicToolCall?.displayName?.takeIf { it.isNotBlank() } ?: tr(R.string.ui_tool_call); else -> item.kind }, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TaskStatusIcon(itemTaskStatus(item))
 
                     DisclosureChevron(expanded, WorkbenchIcons.ChevronRight, null, MaterialTheme.colorScheme.onSurfaceVariant)
@@ -226,6 +227,9 @@ private val knownTimelineKinds = setOf(
                 val details: @Composable () -> Unit = {
                     if (item.kind == "commandExecution") CommandExecutionContent(item)
                     else if (item.kind == "dynamicToolCall") DynamicToolCallContent(item)
+                    else if (item.kind in dev.remotegpt.client.structuredToolKinds) {
+                        CodeBlock(item.text, "json", item.kind, tr(R.string.ui_copy_record), initiallyWrapped = true)
+                    }
                     else if (questionReply != null) QuestionReplyContent(questionReply)
                     else SelectionContainer {
                         if (item.kind in setOf("agentMessage", "plan")) {
