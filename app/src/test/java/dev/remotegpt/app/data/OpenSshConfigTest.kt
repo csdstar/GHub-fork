@@ -89,6 +89,26 @@ class OpenSshConfigTest {
         assertTrue(config.plan(setOf("train"), mapped, listOf(train.profile.copy(defaultCwd = "/custom")), "").hosts.isEmpty())
     }
 
+    @Test fun explicitJumpChainOverridesEachIntermediateRouteButRespectsFirstHopConfig() {
+        val config = OpenSshConfig.parse("""
+            Host target
+                ProxyJump first,middle,relay
+            Host first
+                ProxyJump entry
+            Host middle
+                HostName middle.example
+                ProxyJump first
+            Host relay
+                ProxyJump other
+            Host *
+                User member
+        """.trimIndent())
+        val routes = config.entries.associate { it.profile.name to it.profile.jumps.map { hop -> hop.host } }
+        assertEquals(listOf("entry", "first", "middle.example", "relay"), routes["target"])
+        assertEquals(listOf("entry", "first"), routes["middle"])
+        assertEquals(listOf("other"), routes["relay"])
+    }
+
     @Test fun proxyDirectivesShareFirstMatchAcrossBlocksAndWithinOneBlock() {
         val config = OpenSshConfig.parse("""
             Host direct

@@ -251,6 +251,7 @@ internal class OpenSshConfig private constructor(
         private fun resolve(
             alias: String, userOverride: String?, portOverride: String?, visited: MutableSet<String>,
             endpoints: MutableList<SshEndpoint>, keys: MutableMap<String, String>,
+            useConfiguredProxy: Boolean = true,
         ) {
             require(alias.length in 1..255 && visited.add(alias.lowercase(Locale.ROOT)) && visited.size <= 33)
             val opts = options(alias)
@@ -259,10 +260,12 @@ internal class OpenSshConfig private constructor(
             val port = (portOverride ?: opts["port"] ?: "22").toIntOrNull()
             require(port != null && port in 1..65535 && host.isNotBlank() && host.length <= 255 && user.length <= 255)
             require((alias + user + host).none { it.isWhitespace() || it.isISOControl() || it in "%/$" })
-            val route = opts["proxyjump"]
+            // For -J a,b the implicit connection to b already has -J a.
+            // Only the first hop may inherit its own ProxyJump from config.
+            val route = if (useConfiguredProxy) opts["proxyjump"] else null
             if (route != null && !route.equals("none", true)) {
                 require(route.isNotEmpty())
-                for (jump in route.split(',')) {
+                for ((index, jump) in route.split(',').withIndex()) {
                     val value = jump.removePrefix("ssh://")
                     val login = if ('@' in value) value.substringBefore('@').also { require(it.isNotEmpty() && ':' !in it) } else null
                     val address = value.substringAfter('@')
@@ -270,7 +273,7 @@ internal class OpenSshConfig private constructor(
                     val match = jumpAddress.matchEntire(address)
                     requireNotNull(match)
                     resolve(match.groupValues[1].ifEmpty { match.groupValues[2] }, login, match.groups[3]?.value,
-                        visited, endpoints, keys)
+                        visited, endpoints, keys, useConfiguredProxy = index == 0)
                 }
             }
             val identity = opts["identityfile"]?.also {
