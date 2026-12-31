@@ -69,9 +69,11 @@ internal fun taskStatusLabel(status: TaskStatus): String = tr(when (status) {
 }
 
 @Composable internal fun taskStatusColor(status: TaskStatus): Color = when (status) {
-    TaskStatus.FAILED -> MaterialTheme.colorScheme.error
-    TaskStatus.APPROVAL, TaskStatus.QUESTION -> accentColor(WorkbenchAccent.AMBER)
-    else -> MaterialTheme.colorScheme.onSurfaceVariant
+    TaskStatus.FAILED -> sessionColors().removed
+    TaskStatus.APPROVAL, TaskStatus.QUESTION, TaskStatus.INTERRUPTED -> sessionColors().literal
+    TaskStatus.RUNNING -> sessionColors().path
+    TaskStatus.COMPLETED -> sessionColors().added
+    TaskStatus.UNKNOWN -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 /** A fixed footprint avoids row movement when the outcome changes. */

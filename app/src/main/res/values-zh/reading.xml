@@ -12,4 +12,5 @@
     <plurals name="chat_other_count">
         <item quantity="other">其他事件 %1$d 条</item>
     </plurals>
+    <string name="ui_cached_file_changes">仅缓存了部分文件修改，可刷新历史记录查看完整列表。</string>
 </resources>

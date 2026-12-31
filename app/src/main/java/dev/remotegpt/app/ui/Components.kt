@@ -217,7 +217,8 @@ internal val knownTimelineKinds = dev.remotegpt.client.structuredToolKinds + set
                         .heightIn(min = 48.dp).padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(when (item.kind) { "fileChange" -> WorkbenchIcons.Difference; "commandExecution" -> WorkbenchIcons.Terminal; "imageView", "imageGeneration" -> WorkbenchIcons.Image; else -> WorkbenchIcons.Checklist }, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(when (item.kind) { "fileChange" -> WorkbenchIcons.Difference; "commandExecution" -> WorkbenchIcons.Terminal; "imageView", "imageGeneration" -> WorkbenchIcons.Image; else -> WorkbenchIcons.Checklist }, null, Modifier.size(16.dp),
+                        tint = if (item.kind == "commandExecution") sessionColors().path else sessionColors().keyword)
                     Text(when (item.kind) { "fileChange" -> tr(R.string.ui_file_changes); "commandExecution" -> tr(R.string.ui_command_execution); "imageView" -> tr(R.string.ui_image_view); "imageGeneration" -> tr(R.string.chat_generated_image); "plan" -> tr(R.string.ui_execution_plan); "reasoning" -> tr(R.string.ui_reasoning_summary); "dynamicToolCall" -> item.dynamicToolCall?.displayName?.takeIf { it.isNotBlank() } ?: tr(R.string.ui_tool_call); else -> item.kind }, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TaskStatusIcon(itemTaskStatus(item))
 
@@ -275,11 +276,12 @@ internal val knownTimelineKinds = dev.remotegpt.client.structuredToolKinds + set
     }
 }
 
-/** Compact, neutral Markdown styling for the conversation stream.
+/** Compact Markdown styling for the conversation stream.
  * The library defaults are tuned for documents and use display-sized headings;
  * chat answers need a smaller hierarchy and tighter blocks. */
 @Composable private fun StyledMarkdown(content: String, complete: Boolean, preparsed: PreparsedMarkdownBlock? = null) {
     val colors = MaterialTheme.colorScheme
+    val syntax = sessionColors()
     val body = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
     val compact = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface)
     val context = LocalContext.current
@@ -310,23 +312,20 @@ internal val knownTimelineKinds = dev.remotegpt.client.structuredToolKinds + set
             colors = markdownColor(
                 text = colors.onSurface,
                 codeBackground = colors.surfaceContainerLow,
-                // Inline code stays readable through its monospace face. A filled
-                // pill around every identifier makes dense technical prose noisy,
-                // especially in dark mode; fenced code keeps its own code surface.
-                inlineCodeBackground = Color.Transparent,
+                inlineCodeBackground = syntax.path.copy(alpha = .08f),
                 dividerColor = colors.outlineVariant,
                 tableBackground = colors.surfaceContainerLow,
             ),
             typography = markdownTypography(
-                h1 = MaterialTheme.typography.titleLarge.copy(color = colors.onSurface, fontWeight = FontWeight.SemiBold),
-                h2 = MaterialTheme.typography.titleMedium.copy(color = colors.onSurface, fontWeight = FontWeight.SemiBold),
-                h3 = body.copy(color = colors.onSurface, fontWeight = FontWeight.SemiBold),
+                h1 = MaterialTheme.typography.titleLarge.copy(color = syntax.path, fontWeight = FontWeight.Bold),
+                h2 = MaterialTheme.typography.titleMedium.copy(color = syntax.path, fontWeight = FontWeight.Bold),
+                h3 = body.copy(color = syntax.keyword, fontWeight = FontWeight.SemiBold),
                 h4 = body.copy(fontWeight = FontWeight.SemiBold),
                 h5 = body.copy(fontWeight = FontWeight.Medium),
                 h6 = body.copy(fontWeight = FontWeight.Medium),
                 text = body,
                 code = compact.copy(fontFamily = FontFamily.Monospace, lineHeight = MaterialTheme.typography.bodyMedium.lineHeight),
-                inlineCode = compact.copy(fontFamily = FontFamily.Monospace),
+                inlineCode = compact.copy(fontFamily = FontFamily.Monospace, color = syntax.path),
                 quote = compact.copy(color = colors.onSurfaceVariant),
                 paragraph = body,
                 ordered = body,

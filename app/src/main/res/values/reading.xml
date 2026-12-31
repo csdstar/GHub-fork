@@ -15,4 +15,5 @@
         <item quantity="one">%1$d other event</item>
         <item quantity="other">%1$d other events</item>
     </plurals>
+    <string name="ui_cached_file_changes">Only some file changes are cached. Refresh history to load the full list.</string>
 </resources>

@@ -48,7 +48,8 @@ object Timeline {
         }
         val files = if (type == "fileChange") raw.array("changes").mapNotNull { change ->
             val entry = change as? JsonObject ?: return@mapNotNull null
-            entry.string("path")?.let { FileEdit(it, entry.string("diff").orEmpty()) }
+            entry.string("path")?.let { FileEdit(it, entry.string("diff").orEmpty(),
+                kind = entry.obj("kind").string("type") ?: entry.string("kind")) }
         } else emptyList()
         val failed = raw.string("status") in setOf("failed", "declined") ||
             (type == "mcpToolCall" && raw["error"]?.let { it != JsonNull } == true) ||

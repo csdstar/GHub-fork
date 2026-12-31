@@ -5,6 +5,17 @@ import org.junit.jupiter.api.Test
 import kotlin.test.*
 
 class ReadingEventsTest {
+    @Test fun `add and delete file contents use only confirmed patch counts`() {
+        val item = Timeline.parseItem(buildJsonObject {
+            put("id", "f"); put("type", "fileChange")
+            putJsonArray("changes") {
+                addJsonObject { put("path", "new"); putJsonObject("kind") { put("type", "add") }; put("diff", "a\nb\n") }
+                addJsonObject { put("path", "old"); put("kind", "delete"); put("diff", "x") }
+            }
+        }, "t", true)
+        assertEquals(listOf(2 to 0, 0 to 1), item.fileEdits.map { it.lineCounts })
+    }
+
     @Test fun `generated images keep their saved path and failures take priority over prompts`() {
         val image = Timeline.parseItem(buildJsonObject {
             put("id", "i"); put("type", "imageGeneration"); put("savedPath", "/result.png"); put("failure", JsonNull)
