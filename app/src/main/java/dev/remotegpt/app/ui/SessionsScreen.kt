@@ -47,7 +47,11 @@ import dev.remotegpt.client.*
     val questions = ws.pendingQuestions.filter { it.request.threadId == thread }
     val turns = remember(timeline) { timeline.groupBy { it.turnId }.entries.toList() }
     val status = ws.results[thread]?.status?.takeIf { it.isNotBlank() } ?: state.conversation?.status
-    val turnStatus = if (observing) status?.let(::snapshotStatus) else status
+    val turnStatus = when {
+        !observing -> status
+        ws.connection != ConnectionStatus.ONLINE && status in setOf("inProgress", "active") -> "unknown"
+        else -> status?.let(::snapshotStatus)
+    }
     val completedTurn = ws.results[thread]?.completedTurnId
     val assistantItems = remember(timeline) {
         timeline.filter { it.kind in setOf("agentMessage", "plan") && it.questions.isEmpty() }
@@ -87,8 +91,10 @@ import dev.remotegpt.client.*
             }
         }
     }
-    val rows = remember(timeline, markdownBlocks, state.conversation?.activeTurn, completedTurn, turnStatus) {
-        buildConversationRowsWithAst(turns, markdownBlocks, state.conversation?.activeTurn,
+    // A snapshot can report a running task without a stream delivering any output to this client.
+    val streamingTurn = state.conversation?.activeTurn.takeUnless { observing }
+    val rows = remember(timeline, markdownBlocks, streamingTurn, completedTurn, turnStatus) {
+        buildConversationRowsWithAst(turns, markdownBlocks, streamingTurn,
             completedTurn, turnStatus)
     }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -337,7 +343,7 @@ import dev.remotegpt.client.*
                     items(questions, key = { "question:${it.request.key}" }) { pending ->
                         UserQuestionsCard(pending, enabled = !observing && ws.connection == ConnectionStatus.ONLINE) { vm.answerQuestions(pending.request, it) }
                     }
-                    val task = taskStatus(turnStatus, active = state.conversation?.activeTurn != null, approval = approvals.isNotEmpty(),
+                    val task = taskStatus(turnStatus, active = streamingTurn != null, approval = approvals.isNotEmpty(),
                         question = questions.any { it.request.isBlocking }) ?: TaskStatus.UNKNOWN.takeIf { observing && turnStatus == "unknown" }
                     if ((problem == null || observing) && task != null && (task != TaskStatus.COMPLETED || timeline.none { it.kind == "agentMessage" && it.complete && it.turnId == ws.results[thread]?.turnId })) item(key = "control:task-status") {
                         TaskStatusLabel(task, text = when (task) {

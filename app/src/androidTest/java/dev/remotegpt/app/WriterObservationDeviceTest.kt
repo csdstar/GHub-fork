@@ -42,6 +42,7 @@ class WriterObservationDeviceTest {
             }
         } }
         compose.onNodeWithText(question).assertIsDisplayed()
+        compose.onNodeWithText(tr(R.string.ui_output_receiving)).assertDoesNotExist()
         compose.onNodeWithText(tr(R.string.observer_label)).assertIsDisplayed()
         compose.onNodeWithText(tr(R.string.observer_retry_write)).assertIsEnabled()
         compose.onNodeWithContentDescription(tr(R.string.ui_sync_session)).assertIsEnabled()
