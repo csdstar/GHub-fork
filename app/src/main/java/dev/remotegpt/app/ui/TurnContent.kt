@@ -144,7 +144,11 @@ internal fun TimelineItem.isRunningCommand(): Boolean =
         failures > 0 -> trq(R.plurals.ui_failed_operations_count, failures)
         active -> tr(R.string.ui_output_receiving)
         unknown -> tr(R.string.ui_execution_details_includes_unsupported_types)
-        imageCount > 0 -> tr(R.string.chat_execution_details)
+        imageCount > 0 -> listOfNotNull(
+            trq(R.plurals.chat_viewed_images, imageCount),
+            if (commands > 0) trq(R.plurals.chat_command_count, commands) else null,
+            if (steps.size > imageCount + commands) trq(R.plurals.chat_other_count, steps.size - commands - imageCount) else null,
+        ).joinToString(" · ")
         commands > 0 -> trq(R.plurals.ui_commands_run_count, commands)
         else -> trq(R.plurals.ui_events_count, steps.size)
     }
@@ -173,15 +177,6 @@ internal fun TimelineItem.isRunningCommand(): Boolean =
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(summary, style = MaterialTheme.typography.bodySmall,
                         color = if (failures > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                    if (imageCount > 0 || active && commands > 0) {
-                        val counts = listOfNotNull(
-                            if (imageCount > 0) trq(R.plurals.chat_viewed_images, imageCount) else null,
-                            if (commands > 0) trq(R.plurals.chat_command_count, commands) else null,
-                            if (steps.size > imageCount + commands) trq(R.plurals.chat_other_count, steps.size - commands - imageCount) else null,
-                        )
-                        Text(counts.joinToString(" · "), style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                     runningCommand?.let {
                         Text("\$ $it", style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                             color = sessionColors().path, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)

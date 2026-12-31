@@ -1,5 +1,4 @@
 <resources>
-    <string name="chat_execution_details">Execution details</string>
     <string name="chat_prev">Previous</string>
     <string name="chat_next">Next</string>
     <string name="chat_generated_image">Generated image</string>

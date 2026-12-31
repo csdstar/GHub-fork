@@ -20,6 +20,16 @@ class ExecutionDetailsDeviceTest {
     @get:Rule val compose = createComposeRule()
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext
 
+    @Test fun commandFailureTakesPriorityOverImageCountDuringALiveTurn() {
+        val calls = List(4) { TimelineItem("i$it", "t", "imageView", "", true, listOf("/shot$it.png")) }
+        val failed = TimelineItem("command", "t", "commandExecution", "Check failed", true, failed = true)
+        compose.setContent { WorkbenchTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) { TurnContent(calls + failed, true, {}) }
+        } }
+        compose.onNodeWithText(app.resources.getQuantityString(R.plurals.ui_failed_operations_count, 1, 1)).assertIsDisplayed()
+        compose.onNodeWithText("shot0.png").assertDoesNotExist()
+    }
+
     @Test fun executionStaysFoldedAcrossMoreImagesAndCanPageThroughEveryPath() {
         var count by mutableIntStateOf(23)
         compose.setContent { WorkbenchTheme {
@@ -27,7 +37,7 @@ class ExecutionDetailsDeviceTest {
                 TurnContent(List(count) { TimelineItem("i$it", "t", "imageView", "", true, listOf("/shot$it.png")) }, false, {})
             }
         } }
-        val title = app.getString(R.string.chat_execution_details)
+        val title = app.resources.getQuantityString(R.plurals.chat_viewed_images, 23, 23)
         compose.onNodeWithText(title).performClick()
         compose.onNodeWithText("shot22.png").assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.chat_next)).performClick()
