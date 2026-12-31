@@ -135,8 +135,9 @@ internal fun TimelineItem.isRunningCommand(): Boolean =
     val failures = steps.count { it.failed }
     val status = when {
         active -> TaskStatus.RUNNING
-        failures > 0 -> TaskStatus.FAILED
+        failures > 0 || turnStatus == "failed" -> TaskStatus.FAILED
         turnStatus == "interrupted" -> TaskStatus.INTERRUPTED
+        turnStatus == "unknown" -> TaskStatus.UNKNOWN
         steps.all { itemTaskStatus(it) == TaskStatus.COMPLETED } -> TaskStatus.COMPLETED
         else -> TaskStatus.UNKNOWN
     }

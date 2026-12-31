@@ -1,6 +1,7 @@
 <resources>
     <string name="chat_prev">Previous</string>
     <string name="chat_next">Next</string>
+    <string name="chat_image_preview_missing">Image generated. No preview path was provided.</string>
     <string name="chat_generated_image">Generated image</string>
     <plurals name="chat_viewed_images">
         <item quantity="one">Viewed %1$d image</item>

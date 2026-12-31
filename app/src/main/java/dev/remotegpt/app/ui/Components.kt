@@ -241,7 +241,16 @@ internal val knownTimelineKinds = dev.remotegpt.client.structuredToolKinds + set
                             val displayText = if (item.kind !in knownTimelineKinds) {
                                 tr(R.string.ui_unsupported_timeline_item, item.kind)
                             } else {
-                                item.text.ifBlank { if (item.imagePaths.isEmpty()) tr(R.string.ui_running) else tr(R.string.ui_image_attachment) }
+                                item.text.ifBlank {
+                                    val status = itemTaskStatus(item)
+                                    when {
+                                        item.imagePaths.isNotEmpty() -> tr(R.string.ui_image_attachment)
+                                        item.kind == "imageGeneration" && status == TaskStatus.COMPLETED ->
+                                            tr(R.string.chat_image_preview_missing)
+                                        status == TaskStatus.RUNNING -> tr(R.string.ui_running)
+                                        else -> taskStatusLabel(status)
+                                    }
+                                }
                             }
                             Text(displayText, style = if (tool) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                                 fontFamily = if (tool) FontFamily.Monospace else FontFamily.Default,

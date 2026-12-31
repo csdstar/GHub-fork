@@ -1,6 +1,7 @@
 <resources>
     <string name="chat_prev">上一页</string>
     <string name="chat_next">下一页</string>
+    <string name="chat_image_preview_missing">图片已生成，未提供预览路径。</string>
     <string name="chat_generated_image">生成的图片</string>
     <plurals name="chat_viewed_images">
         <item quantity="other">查看了 %1$d 张图片</item>

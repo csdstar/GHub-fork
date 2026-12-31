@@ -30,6 +30,19 @@ class ExecutionDetailsDeviceTest {
         compose.onNodeWithText("shot0.png").assertDoesNotExist()
     }
 
+    @Test fun missingImagePreviewAndUnknownTurnDoNotReportRunningOrSuccessful() {
+        val viewed = TimelineItem("view", "t", "imageView", "", complete = true)
+        val generated = TimelineItem("image", "t", "imageGeneration", "", complete = true)
+        compose.setContent { WorkbenchTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                TurnContent(listOf(viewed, generated), false, {}, turnStatus = "unknown")
+            }
+        } }
+        compose.onNodeWithText(app.getString(R.string.chat_image_preview_missing)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(app.getString(R.string.task_unknown)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.ui_running)).assertDoesNotExist()
+    }
+
     @Test fun executionStaysFoldedAcrossMoreImagesAndCanPageThroughEveryPath() {
         var count by mutableIntStateOf(23)
         compose.setContent { WorkbenchTheme {
