@@ -5,7 +5,28 @@ import dev.remotegpt.client.AuthKind
 import dev.remotegpt.client.Credential
 import dev.remotegpt.client.HostProfile
 import dev.remotegpt.client.SshEndpoint
+import java.io.InputStream
 import java.util.Locale
+
+/** Keep one wipeable buffer, plus one byte to detect oversize files even on Android 10. */
+internal fun readPrivateKey(input: InputStream): String {
+    val bytes = ByteArray(65_537)
+    try {
+        var size = 0
+        while (size < bytes.size) {
+            val count = input.read(bytes, size, bytes.size - size)
+            if (count < 0) break
+            require(count > 0)
+            size += count
+        }
+        require(size in 1 until bytes.size)
+        val key = bytes.decodeToString(endIndex = size, throwOnInvalidSequence = true).removePrefix("\uFEFF").trim()
+        val header = key.substringBefore('\n').trimEnd()
+        require('\u0000' !in key && header.startsWith("-----BEGIN ") && header.endsWith("PRIVATE KEY-----") &&
+            key.endsWith(header.replaceFirst("BEGIN", "END")))
+        return key.replace("\r\n", "\n") + "\n"
+    } finally { bytes.fill(0) }
+}
 
 private const val IDENTITY_DIRECTORY = "~/.ssh/"
 

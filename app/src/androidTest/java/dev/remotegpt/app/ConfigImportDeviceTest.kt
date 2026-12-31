@@ -58,6 +58,8 @@ class ConfigImportDeviceTest {
                 addRow(arrayOf("d", "ambiguous", "text/plain"))
                 addRow(arrayOf("e", "sub", DocumentsContract.Document.MIME_TYPE_DIR))
                 addRow(arrayOf("f", "other", "text/plain"))
+                addRow(arrayOf("g", "sub", "text/plain"))
+                addRow(arrayOf("h", "variant", "text/plain"))
             }
         }
 
@@ -88,7 +90,8 @@ class ConfigImportDeviceTest {
     @Test fun matchingReadsOnlyRequestedUnambiguousChildren() {
         val docs = Documents()
         val paths = listOf("~/.ssh/example", "~/.ssh/example.pub", "~/.ssh/ambiguous", "~/.ssh/sub",
-            "~/.ssh/nested/other", "~/.ssh/../other", "/other", "~/.ssh/missing")
+            "~/.ssh/nested/other", "~/.ssh/../other", "/other", "~/.ssh/missing", "~/.ssh/nested/example",
+            "/different/.ssh/example", "~/.ssh/variant", """~\.ssh\variant""")
         val matches = runBlocking { linkIdentityFiles(docs.resolver, docs.tree, paths) }
         assertEquals(setOf("~/.ssh/example"), matches.keys)
         assertEquals(listOf("a"), docs.opened)

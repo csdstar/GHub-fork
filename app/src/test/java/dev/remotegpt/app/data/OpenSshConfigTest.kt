@@ -5,6 +5,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OpenSshConfigTest {
+    @Test fun privateKeyReadIsBoundedAndWipesItsOnlyBufferEvenOnFailure() {
+        val kind = "OPENSSH PRIVATE KEY"
+        val header = "-----BEGIN $kind-----\n"
+        val footer = "\n-----END $kind-----\n"
+        val text = header + "x".repeat(65_536 - header.length - footer.length) + footer
+        for (data in listOf(text, text + " ", "invalid")) {
+            val input = object : java.io.ByteArrayInputStream(data.encodeToByteArray()) {
+                lateinit var buffer: ByteArray
+                override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                    if (::buffer.isInitialized) assertSame(buffer, bytes)
+                    buffer = bytes
+                    return super.read(bytes, offset, minOf(length, 257))
+                }
+            }
+            if (data == text) assertTrue(readPrivateKey(input) == text)
+            else assertThrows(IllegalArgumentException::class.java) { readPrivateKey(input) }
+            assertEquals(65_537, input.buffer.size)
+            assertTrue(input.buffer.all { it == 0.toByte() })
+        }
+    }
+
     @Test fun onlyDirectUnambiguousPrivateKeyNamesCanBeLinked() {
         assertEquals("example_identity", identityFileName("~/.ssh/example_identity"))
         assertEquals("test key", identityFileName("""~\.ssh\test key"""))

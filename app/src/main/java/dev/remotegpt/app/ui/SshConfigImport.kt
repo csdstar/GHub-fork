@@ -24,6 +24,7 @@ import dev.remotegpt.app.R
 import dev.remotegpt.app.WorkbenchViewModel
 import dev.remotegpt.app.data.OpenSshConfig
 import dev.remotegpt.app.data.identityFileName
+import dev.remotegpt.app.data.readPrivateKey
 import dev.remotegpt.app.tr
 import dev.remotegpt.client.Credential
 import dev.remotegpt.client.SshEndpoint
@@ -32,21 +33,16 @@ import kotlinx.coroutines.*
 
 internal suspend fun readPrivateKeyDocument(resolver: ContentResolver, uri: Uri): String = withContext(Dispatchers.IO) {
     require(uri.scheme == ContentResolver.SCHEME_CONTENT)
-    val bytes = resolver.openInputStream(uri)?.use { readLimited(it, 65536) }
-        ?: error("Cannot read document")
-    try {
-        val key = bytes.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF").trim()
-        val header = key.substringBefore('\n').trimEnd()
-        require('\u0000' !in key && header.startsWith("-----BEGIN ") && header.endsWith("PRIVATE KEY-----") &&
-            key.endsWith(header.replaceFirst("BEGIN", "END")))
-        key.replace("\r\n", "\n") + "\n"
-    } finally { bytes.fill(0) }
+    resolver.openInputStream(uri)?.use(::readPrivateKey) ?: error("Cannot read document")
 }
 
 internal suspend fun linkIdentityFiles(
     resolver: ContentResolver, folder: Uri, paths: List<String>,
 ): Map<String, Credential> = withContext(Dispatchers.IO) {
-    val requested = paths.mapNotNull { path -> identityFileName(path)?.let { path to it } }.toMap()
+    val candidates = paths.mapNotNull { path -> identityFileName(path)?.let { path to it } }.toMap()
+    // Distinct spellings that normalize to a single name require an explicit choice.
+    val counts = candidates.values.groupingBy { it }.eachCount()
+    val requested = candidates.filterValues { counts[it] == 1 }
     if (requested.isEmpty()) return@withContext emptyMap()
     val names = requested.values.toSet()
     require(folder.scheme == ContentResolver.SCHEME_CONTENT && DocumentsContract.isTreeUri(folder))
@@ -61,10 +57,11 @@ internal suspend fun linkIdentityFiles(
         val idColumn = cursor.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)
         while (cursor.moveToNext()) {
             val name = cursor.getString(nameColumn) ?: continue
-            if (name !in names || cursor.getString(typeColumn) == Document.MIME_TYPE_DIR) continue
-            val id = cursor.getString(idColumn) ?: continue
-            // Providers can expose two different documents with the same display name.
-            files[name] = if (name in files) null else DocumentsContract.buildDocumentUriUsingTree(folder, id)
+            if (name !in names) continue
+            val id = cursor.getString(idColumn)
+            // Treat duplicate names (including directories) and missing IDs as ambiguous.
+            files[name] = if (name in files || id.isNullOrBlank() || cursor.getString(typeColumn) == Document.MIME_TYPE_DIR)
+                null else DocumentsContract.buildDocumentUriUsingTree(folder, id)
         }
     } ?: error("Cannot list folder")
     val linked = mutableMapOf<String, Credential>()

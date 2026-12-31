@@ -51,8 +51,12 @@ internal class HostProfileBackup private constructor(
 
         fun validate() {
             require(name.isNotBlank())
-            require(codexPath.isNotBlank() && '\n' !in codexPath)
-            require((jumps + endpoint).all { it.host.isNotBlank() && it.username.isNotBlank() && it.port in 1..65535 })
+            require(codexPath.isNotBlank())
+            require(listOf(name, codexPath, socketPath, defaultCwd).all { value -> value.none(Char::isISOControl) })
+            require(jumps.size <= 32 && (jumps + endpoint).all {
+                it.host.isNotBlank() && it.username.isNotBlank() && it.port in 1..65535 &&
+                    it.host.none(Char::isISOControl) && it.username.none(Char::isISOControl)
+            })
         }
     }
 
