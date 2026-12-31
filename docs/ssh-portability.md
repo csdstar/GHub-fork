@@ -2,6 +2,8 @@
 
 打开「设置 → 服务器」，从右上角菜单选择操作。整个流程使用 Android 系统文件选择器，无需指定文件管理应用或授予全部文件访问权限。
 
+<img src="images/ssh-migration.png" width="280" alt="服务器管理菜单">
+
 ## 从 OpenSSH 配置导入
 
 1. 选择「导入 SSH config」，打开 UTF-8 编码的配置文件（最多 512 KiB）。
