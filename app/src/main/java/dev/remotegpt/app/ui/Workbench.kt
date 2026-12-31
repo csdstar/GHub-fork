@@ -169,7 +169,7 @@ import java.util.UUID
     if (shown.startsWith("editor:")) {
         if (editProfile != null) HostEditor(hostEditor, vm, snackbar = snackbars,
             backLabel = tr(if (settingsHostId == editProfile.id) R.string.ui_back_to_server_settings else R.string.ui_back_to_servers),
-            overviewOnly = hostEditorMode == "overview", onClose = hostEditor::close)
+            overviewOnly = hostEditorMode == "overview", creating = hostEditorMode == "full", onClose = hostEditor::close)
     }
     else if (shown == "settings") SettingsScreen(state.theme, state.profiles.size, state.keepAliveRequested, onBack = { showSettings = false },
         onTheme = vm::theme, onHosts = { showSettings = false; showHosts = true },

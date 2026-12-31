@@ -1,6 +1,8 @@
 package dev.remotegpt.app.data
 
+import dev.remotegpt.app.HostProfilePolicy
 import dev.remotegpt.client.*
+import kotlinx.serialization.encodeToString
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.UUID
@@ -125,6 +127,36 @@ class ServerBackupTest {
         assertEquals(setOf("new", "another"), saved)
     }
 
+    @Test fun anOldEditorCannotReplaceRestoredJumpCredentialsOrRecreateADeletedProfile() {
+        // The editor may survive activity recreation while the restore is still decoding.
+        val opened = wireJson.decodeFromString<HostProfile>(wireJson.encodeToString(target))
+        val draft = opened.copy(name = "Renamed offline")
+        val file = ServerBackup.encrypt(listOf(target), password) { id ->
+            if (id == target.jumps.single().credentialId) Credential(password = UUID.randomUUID().toString()) else Credential()
+        }
+        val plan = ServerBackup.decode(file, password).plan(listOf(target), overwrite = true)
+        val restored = plan.hosts.single()
+        assertEquals(opened.id, restored.id)
+        assertEquals(opened.endpoint, restored.endpoint)
+        assertNotEquals(opened.jumps.single().credentialId, restored.jumps.single().credentialId)
+        assertTrue(HostProfilePolicy.matchesEditor(draft.id, opened, target))
+        assertFalse(HostProfilePolicy.matchesEditor(draft.id, opened, restored))
+        assertFalse(HostProfilePolicy.matchesEditor(draft.id, null, restored))
+        assertFalse(HostProfilePolicy.matchesEditor(draft.id, opened, null))
+        assertTrue(HostProfilePolicy.matchesEditor(draft.id, restored, restored))
+        assertTrue(HostProfilePolicy.matchesEditor(draft.id, null, null))
+    }
+
+    @Test fun plainRestoreAlsoInvalidatesEditsWhenOnlyTheSocketChanged() {
+        val opened = target.copy(socketPath = "/old")
+        val backup = ServerBackup.decode(HostProfileBackup.encode(listOf(target)), null)
+        val restored = backup.plan(listOf(opened), overwrite = true).hosts.single()
+        assertEquals(opened.endpoint, restored.endpoint)
+        assertEquals(opened.jumps, restored.jumps)
+        assertFalse(HostProfilePolicy.matchesEditor(opened.id, opened, restored))
+        assertFalse(HostProfilePolicy.matchesEditor("other", restored, restored))
+    }
+
     @Test fun encryptedOverwriteStagesFreshIdsAndPreservesMissingCredentials() {
         val backup = ServerBackup.encrypt(listOf(target), password) {
             if (it == target.endpoint.credentialId) Credential(privateKey = UUID.randomUUID().toString()) else Credential()
@@ -136,6 +168,7 @@ class ServerBackupTest {
         assertEquals(target.id, host.id)
         assertEquals(target.jumps, host.jumps)
         assertNotEquals(target.endpoint.credentialId, host.endpoint.credentialId)
+        assertFalse(HostProfilePolicy.matchesEditor(target.id, target, host))
         assertEquals(setOf(target.endpoint.credentialId), plan.retiredIds)
     }
 }

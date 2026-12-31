@@ -34,4 +34,5 @@
     <string name="ssh_link_failed">无法读取文件夹，请重新选择或逐个选择私钥。</string>
     <string name="ssh_config_select_all">全选</string>
     <string name="ssh_config_key_limit">本次导入的密钥数据过多，请减少连接数量或取消部分私钥关联。</string>
+    <string name="ssh_edit_outdated">连接设置已更新。请退出编辑并重新打开此连接，再修改最新设置。</string>
 </resources>

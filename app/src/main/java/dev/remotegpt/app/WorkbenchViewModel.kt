@@ -455,7 +455,13 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
     private val profileWrites = Mutex()
     private var replacingHosts = emptySet<String>()
 
-    fun saveProfile(profile: HostProfile, credentials: Map<String, Credential>, onSaved: (Boolean) -> Unit = {}) = viewModelScope.launch {
+    // Read Room under profileWrites. The Flow may still expose pre-restore credential IDs.
+    private suspend fun storedProfile(id: String) = dao.savedHosts().firstOrNull { it.id == id }
+        ?.let { wireJson.decodeFromString<HostProfile>(it.json) }
+
+    // A null baseline means create only. Never infer the baseline from a later UI snapshot.
+    fun saveProfile(profile: HostProfile, credentials: Map<String, Credential>,
+        opened: HostProfile? = null, onSaved: (Boolean) -> Unit = {}) = viewModelScope.launch {
         if (!profileWrites.tryLock()) {
             message(tr(R.string.backup_busy))
             onSaved(false)
@@ -469,8 +475,12 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
             }
             val endpoints = profile.jumps + profile.endpoint
             val used = endpoints.map { it.credentialId }.toSet()
-            val authById = endpoints.associate { it.credentialId to it.auth }
-            val previous = state.value.profiles.firstOrNull { it.id == profile.id }
+            val previous = storedProfile(profile.id)
+            if (!HostProfilePolicy.matchesEditor(profile.id, opened, previous)) {
+                message(tr(R.string.ssh_edit_outdated))
+                onSaved(false)
+                return@launch
+            }
             val credentialsChanged = withContext(Dispatchers.IO) {
                 var anyChanged = false
                 for (endpoint in endpoints) {
@@ -512,7 +522,14 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
             message(tr(R.string.backup_busy))
             return@launchStorage
         }
-        try { removeProfile(profile) } finally { profileWrites.unlock() }
+        try {
+            val current = storedProfile(profile.id) ?: return@launchStorage
+            if (!HostProfilePolicy.matchesEditor(profile.id, profile, current)) {
+                message(tr(R.string.ssh_edit_outdated))
+                return@launchStorage
+            }
+            removeProfile(current)
+        } finally { profileWrites.unlock() }
     }
     private suspend fun removeProfile(profile: HostProfile) {
         disconnect(profile.id)
