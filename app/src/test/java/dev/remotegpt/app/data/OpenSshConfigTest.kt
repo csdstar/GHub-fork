@@ -306,6 +306,31 @@ class OpenSshConfigTest {
         assertEquals("~/.ssh/one", config.entries.first().keys.values.single())
     }
 
+    @Test fun oversizedExpansionsNeverProducePartialIdentityPaths() {
+        val config = OpenSshConfig.parse("""
+            Host target
+                HostName ${"x".repeat(255)}
+                IdentityFile ~/.ssh/${"%h".repeat(100)}
+            Host missing
+                IdentityFile ~/.ssh/${"%r".repeat(100)}
+        """.trimIndent())
+        assertTrue(config.partial)
+        assertTrue(config.entries.first().keys.isEmpty())
+        val entry = config.entries.last()
+        assertTrue(entry.keysFor("x".repeat(255)).isEmpty())
+        assertEquals("~/.ssh/" + "x".repeat(100), entry.keysFor("x").values.single())
+    }
+
+    @Test fun sharedKeysAreCountedOnceForEachStoredCopy() {
+        val config = OpenSshConfig.parse((1..129).joinToString("\n") { "Host demo$it" } +
+            "\nHost *\nUser demo\nIdentityFile ~/.ssh/example")
+        val names = config.entries.map { it.profile.name }
+        val linked = mapOf("~/.ssh/example" to Credential(privateKey = "x".repeat(65_536)))
+        assertTrue(config.fitsCredentialBudget(names.take(1).toSet(), linked, ""))
+        assertFalse(config.fitsCredentialBudget(names.toSet(), linked, ""))
+        assertThrows(IllegalArgumentException::class.java) { config.plan(names.toSet(), linked, emptyList(), "") }
+    }
+
     @Test fun unknownAliasesAndOversizedUtf8AreRejected() {
         val config = OpenSshConfig.parse("Host valid\nUser demo")
         assertThrows(IllegalArgumentException::class.java) {

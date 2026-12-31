@@ -33,4 +33,5 @@
     <string name="ssh_link_result">Linked %1$d of %2$d requested paths. Check the list below and pick any missing keys individually.</string>
     <string name="ssh_link_failed">Could not read the folder. Choose another folder or select keys individually.</string>
     <string name="ssh_config_select_all">Select all</string>
+    <string name="ssh_config_key_limit">Too much key data for one import. Select fewer connections or unlink some keys.</string>
 </resources>

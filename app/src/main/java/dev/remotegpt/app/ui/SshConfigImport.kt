@@ -65,7 +65,7 @@ internal suspend fun linkIdentityFiles(
         }
     } ?: error("Cannot list folder")
     val linked = mutableMapOf<String, Credential>()
-    var remaining = 8 * 1024 * 1024
+    var remaining = OpenSshConfig.MAX_KEY_CHARS
     for ((name, uri) in files) {
         if (uri == null) continue
         ensureActive()
@@ -146,15 +146,23 @@ private fun SshEndpoint.importLabel(defaultUser: String): String {
     val linking = pendingFolderPaths != null
     var linkResult by remember { mutableStateOf<String?>(null) }
     val unlinked = paths.filter { it !in credentials && identityFileName(it) != null }
+    fun link(matches: Map<String, Credential>): Boolean {
+        val updated = credentials + matches
+        if (!config.fitsCredentialBudget(selected, updated, username)) {
+            error = tr(R.string.ssh_config_key_limit)
+            return false
+        }
+        credentials = updated
+        error = null
+        return true
+    }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val requested = pendingFolderPaths
         if (uri == null || requested == null) pendingFolderPaths = null
         else scope.launch {
             try {
                 val matches = linkIdentityFiles(resolver, uri, requested)
-                credentials = credentials + matches
-                linkResult = tr(R.string.ssh_link_result, matches.size, requested.size)
-                error = null
+                if (link(matches)) linkResult = tr(R.string.ssh_link_result, matches.size, requested.size)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = tr(R.string.ssh_link_failed) }
             finally { pendingFolderPaths = null }
@@ -166,8 +174,7 @@ private fun SshEndpoint.importLabel(defaultUser: String): String {
         else scope.launch {
             try {
                 val key = readPrivateKeyDocument(resolver, uri)
-                credentials = credentials + (path to Credential(privateKey = key))
-                error = null
+                link(mapOf(path to Credential(privateKey = key)))
             } catch (e: CancellationException) { throw e }
             catch (_: IllegalArgumentException) { error = tr(R.string.ui_select_a_private_key_not_a_pub) }
             catch (_: Exception) { error = tr(R.string.ui_cannot_read_private_key) }
@@ -219,6 +226,7 @@ private fun SshEndpoint.importLabel(defaultUser: String): String {
                     item {
                         Text(tr(R.string.ssh_config_confirm, chosen.size), style = MaterialTheme.typography.bodyMedium)
                         if (missingUser) OutlinedTextField(username, { value ->
+                            if (value.length > 255) return@OutlinedTextField
                             if (value.trim() != username.trim()) {
                                 // Keep explicit paths, discard links made with a previous %r expansion.
                                 if (credentials.isNotEmpty()) {
@@ -275,8 +283,9 @@ private fun SshEndpoint.importLabel(defaultUser: String): String {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 TextButton(enabled = !linking && pending == null && selected.isNotEmpty() &&
                     (!reviewing || !missingUser || username.isNotBlank()), onClick = {
-                    if (reviewing) submit(selected, credentials.filterKeys { it in paths }, username.trim())
-                    else reviewing = true
+                    if (!reviewing) reviewing = true
+                    else if (!config.fitsCredentialBudget(selected, credentials, username)) error = tr(R.string.ssh_config_key_limit)
+                    else submit(selected, credentials.filterKeys { it in paths }, username.trim())
                 }) { Text(tr(if (reviewing) R.string.ssh_config_save else R.string.ssh_config_next)) }
             }
         },

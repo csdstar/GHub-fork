@@ -28,6 +28,24 @@ internal fun readPrivateKey(input: InputStream): String {
     } finally { bytes.fill(0) }
 }
 
+// A wildcard can reuse one pattern for hundreds of aliases and every jump.
+// Stop expansion before allocating repeated copies of long host or user names.
+private fun String.expand(vararg tokens: Pair<Char, String>): String? {
+    if ('%' !in this) return takeIf { it.length <= 1024 }
+    val result = StringBuilder()
+    var i = 0
+    while (i < length) {
+        val ch = this[i++]
+        if (ch != '%') result.append(ch)
+        else {
+            val code = getOrNull(i++) ?: return null
+            result.append(tokens.firstOrNull { it.first == code }?.second ?: return null)
+        }
+        if (result.length > 1024) return null
+    }
+    return result.toString()
+}
+
 private const val IDENTITY_DIRECTORY = "~/.ssh/"
 
 // Only a literal directory in the config may opt a filename into folder matching.
@@ -68,11 +86,26 @@ internal class OpenSshConfig private constructor(
                 }
                 val user = endpoint.effectiveUser(defaultUser)
                 // Substitution cannot create a directory, a token or an environment reference.
-                if (user.isBlank() || user.any { it.isISOControl() || it in "/\\%$" }) continue
-                val path = pattern.replace("%r", user)
+                if (user.length > 255 || user.isBlank() || user.any { it.isISOControl() || it in "/\\%$" }) continue
+                val path = pattern.expand('r' to user) ?: continue
                 if (!introducesIdentityDirectory(pattern, path)) put(endpoint.credentialId, path)
             }
         }
+    }
+
+    // Each selected endpoint stores its own encrypted copy, even when paths are shared.
+    fun fitsCredentialBudget(selected: Set<String>, mapped: Map<String, Credential>, defaultUser: String): Boolean {
+        if (mapped.isEmpty()) return true
+        var remaining = MAX_KEY_CHARS
+        for (entry in entries) {
+            if (entry.profile.name !in selected) continue
+            for (path in entry.keysFor(defaultUser).values) {
+                val value = mapped[path] ?: continue
+                remaining -= value.privateKey.length + value.passphrase.length
+                if (remaining < 0) return false
+            }
+        }
+        return true
     }
 
     fun plan(
@@ -80,6 +113,7 @@ internal class OpenSshConfig private constructor(
     ): RestorePlan {
         fun HostProfile.route() = name to (jumps + endpoint).map { it.copy(credentialId = "") }
         require(selected.isNotEmpty() && entries.map { it.profile.name }.containsAll(selected))
+        require(fitsCredentialBudget(selected, mapped, defaultUser))
         val known = existing.mapTo(mutableSetOf()) { it.route() }
         val hosts = mutableListOf<HostProfile>()
         val credentials = mutableMapOf<String, Credential>()
@@ -105,6 +139,7 @@ internal class OpenSshConfig private constructor(
 
     companion object {
         const val MAX_BYTES = 512 * 1024
+        const val MAX_KEY_CHARS = 8 * 1024 * 1024
         fun parse(source: String): OpenSshConfig = Parser().parse(source)
     }
 
@@ -219,7 +254,7 @@ internal class OpenSshConfig private constructor(
         ) {
             require(alias.length in 1..255 && visited.add(alias.lowercase(Locale.ROOT)) && visited.size <= 33)
             val opts = options(alias)
-            val host = (opts["hostname"] ?: alias).replace("%h", alias).removeSurrounding("[", "]")
+            val host = requireNotNull((opts["hostname"] ?: alias).expand('h' to alias)).removeSurrounding("[", "]")
             val user = userOverride ?: opts["user"].orEmpty()
             val port = (portOverride ?: opts["port"] ?: "22").toIntOrNull()
             require(port != null && port in 1..65535 && host.isNotBlank() && host.length <= 255 && user.length <= 255)
@@ -254,8 +289,8 @@ internal class OpenSshConfig private constructor(
             } ?: throw IllegalArgumentException()
             val endpoint = SshEndpoint(host, port, user, auth = auth)
             if (auth == AuthKind.PRIVATE_KEY && identity != null) {
-                val hint = identity.replace("%h", host).replace("%n", alias).replace("%p", port.toString())
-                if ('%' in hint.replace("%r", "") || '$' in hint || introducesIdentityDirectory(identity, hint)) {
+                val hint = identity.expand('h' to host, 'n' to alias, 'p' to port.toString(), 'r' to "%r")
+                if (hint == null || '$' in hint || introducesIdentityDirectory(identity, hint)) {
                     partial = true
                 } else keys[endpoint.credentialId] = hint
             }
