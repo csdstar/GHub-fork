@@ -63,6 +63,7 @@ import dev.remotegpt.client.*
     onLoadImage: (String) -> Unit,
     revision: MessageRevisionActions?,
     onExpand: () -> Unit = {},
+    selection: ChatSelection? = null,
 ) {
     when (row) {
         is ConversationRow.User -> Column {
@@ -70,21 +71,25 @@ import dev.remotegpt.client.*
             UserMessageActions(row.item.text, if (revision?.editableItemId == row.item.id && revision.edit == null)
                 ({ revision.onBegin(row.item.id) }) else null)
         }
-        is ConversationRow.AssistantBlock -> TimelineCard(
-            row.item.copy(
-                text = row.source,
-                imagePaths = if (row.isLastBlock) row.item.imagePaths else emptyList(),
-            ),
-            preview,
-            assistantOutput = row.showSync && row.index == 0,
-            assistantSyncing = syncing,
-            assistantConnected = connected,
-            assistantShowSync = row.showSync && row.index == 0,
-            imagePreviews = imagePreviews,
-            imageLoading = imageLoading,
-            onLoadImage = onLoadImage,
-            preparsedMarkdown = row.preparsed,
-        )
+        is ConversationRow.AssistantBlock -> CompositionLocalProvider(
+            LocalChatSelection provides selection, LocalReplyId provides row.item.identityKey,
+        ) {
+            TimelineCard(
+                row.item.copy(
+                    text = row.source,
+                    imagePaths = if (row.isLastBlock) row.item.imagePaths else emptyList(),
+                ),
+                preview,
+                assistantOutput = row.showSync && row.index == 0,
+                assistantSyncing = syncing,
+                assistantConnected = connected,
+                assistantShowSync = row.showSync && row.index == 0,
+                imagePreviews = imagePreviews,
+                imageLoading = imageLoading,
+                onLoadImage = onLoadImage,
+                preparsedMarkdown = row.preparsed,
+            )
+        }
         is ConversationRow.AssistantFallback -> TimelineCard(
             row.item, preview, assistantOutput = row.showSync, assistantSyncing = syncing,
             assistantConnected = connected, imagePreviews = imagePreviews,

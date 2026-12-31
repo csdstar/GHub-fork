@@ -86,9 +86,11 @@ private data class CodeDocument(val code: HighlightedCode, val pages: List<CodeS
         Column(Modifier.fillMaxWidth()) {
             val code: @Composable (Modifier) -> Unit = { modifier ->
                 Box(modifier) {
-                    SelectionContainer {
-                        CodeText(document?.code ?: initialCode, wrap, language !in setOf("output", "text", "diff", "patch"),
-                            maxLines = 12, onOverflow = { overflow = it })
+                    ChatSelectionContainer {
+                        val preview = document?.code ?: initialCode
+                        val target = rememberRenderedTarget(LocalCodeNode.current, preview.text)
+                        CodeText(preview, wrap, language !in setOf("output", "text", "diff", "patch"),
+                            maxLines = 12, target = target, onOverflow = { overflow = it })
                     }
                 }
             }
@@ -181,7 +183,8 @@ private data class CodeDocument(val code: HighlightedCode, val pages: List<CodeS
 }
 
 @Composable private fun CodeText(code: HighlightedCode, wrap: Boolean, indentWrappedLines: Boolean, slice: CodeSlice? = null,
-    maxLines: Int = Int.MAX_VALUE, horizontalScrollState: ScrollState? = null, onOverflow: (Boolean) -> Unit = {}) {
+    maxLines: Int = Int.MAX_VALUE, horizontalScrollState: ScrollState? = null,
+    target: RenderedTarget? = null, onOverflow: (Boolean) -> Unit = {}) {
     val colors = codeColors()
     val annotated = remember(code, colors, slice) {
         val start = slice?.start ?: 0
@@ -225,7 +228,7 @@ private data class CodeDocument(val code: HighlightedCode, val pages: List<CodeS
     Box(Modifier.fillMaxWidth().clipToBounds().padding(vertical = if (slice == null) 8.dp else 0.dp)
         .then(patch).padding(horizontal = 12.dp)) {
         Text(annotated,
-            modifier = (if (wrap) Modifier.fillMaxWidth() else Modifier.horizontalScroll(scroll)),
+            modifier = (if (wrap) Modifier.fillMaxWidth() else Modifier.horizontalScroll(scroll)).selectableRun(target),
             style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp,
                 fontWeight = FontWeight.Normal, letterSpacing = 0.sp, textDirection = TextDirection.Ltr,
                 textIndent = if (wrap && indentWrappedLines) TextIndent(restLine = 1.2.em) else TextIndent.None),
@@ -235,6 +238,15 @@ private data class CodeDocument(val code: HighlightedCode, val pages: List<CodeS
             overflow = if (wrap) TextOverflow.Ellipsis else TextOverflow.Clip,
             onTextLayout = {
                 if (code.diff) layout = it
+                if (target != null) {
+                    target.layout = it
+                    val last = it.lineCount - 1
+                    target.run.visibleEnd = when {
+                        last < 0 -> 0
+                        it.didOverflowHeight || it.isLineEllipsized(last) -> it.getLineEnd(last, visibleEnd = true)
+                        else -> annotated.length
+                    }
+                }
                 onOverflow(it.didOverflowHeight)
             })
     }

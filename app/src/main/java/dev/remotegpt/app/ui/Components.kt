@@ -232,7 +232,7 @@ internal val knownTimelineKinds = dev.remotegpt.client.structuredToolKinds + set
                         CodeBlock(item.text, "json", item.kind, tr(R.string.ui_copy_record), initiallyWrapped = true)
                     }
                     else if (questionReply != null) QuestionReplyContent(questionReply)
-                    else SelectionContainer {
+                    else ChatSelectionContainer {
                         if (item.kind in setOf("agentMessage", "plan")) {
                             key(item.identityKey) {
                                 StyledMarkdown(item.text.ifBlank { "…" }, item.complete, preparsedMarkdown as? PreparsedMarkdownBlock)
