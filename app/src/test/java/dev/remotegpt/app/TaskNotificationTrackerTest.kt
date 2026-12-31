@@ -79,6 +79,22 @@ class TaskNotificationTrackerTest {
         assertTrue(restored.silent && restored.canApproveDirectly)
     }
 
+    @Test fun reconnectIntoReadOnlyRetiresTheOldRequestUntilItIsReplayed() {
+        val tracker = TaskNotificationTracker()
+        val posted = tracker.update(state(approvals = listOf(approval("old"))), false).single()
+        val waiting = state(syncing = setOf(thread.id))
+        assertTrue(tracker.update(waiting, false).isEmpty())
+        val locked = waiting.copy(workspaces = mapOf(host to waiting.workspace.copy(
+            threadProblems = mapOf(thread.id to ThreadProblem("busy", writerConflict = true)))))
+        val passive = tracker.update(locked, false).single() as TaskNotice.Attention
+        assertEquals(posted.tag, passive.tag)
+        assertTrue(passive.silent && !passive.canApproveDirectly && passive.requestKey == null && passive.detail == null)
+        assertTrue(tracker.update(locked, false).isEmpty())
+        val replay = tracker.update(state(approvals = listOf(approval("new"))), false).single() as TaskNotice.Attention
+        assertTrue(replay.silent && replay.canApproveDirectly)
+        assertEquals("new:7", replay.requestKey)
+    }
+
     @Test fun approvalAlertsOnceSurvivesReconnectAndClosesWhenResolved() {
         val tracker = TaskNotificationTracker()
         tracker.update(state(), foreground = false)
